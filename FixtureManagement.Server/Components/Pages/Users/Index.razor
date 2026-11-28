@@ -1,0 +1,38 @@
+@page "/users"
+@attribute [Authorize(Roles = UserAdminService.AdminRole)]
+@inject UserAdminService UserAdmin
+
+<PageTitle>Users</PageTitle>
+
+<h1>Users</h1>
+<p>Logins for this website, the desktop app and the browser extension. Only admins can add them.</p>
+<hr>
+<div class="mt-2 mb-2">
+    <a class="btn btn-primary" href="users/create">Add user</a>
+</div>
+
+<table class="table table-striped">
+    <thead>
+        <tr><th>Email</th><th>Admin</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+        @foreach (var user in users)
+        {
+            <tr>
+                <td>@user.Email</td>
+                <td>@(user.IsAdmin ? "Admin" : "")</td>
+                <td><UserStatus User="user" /></td>
+                <td>
+                    <a href="@($"users/edit?id={user.Id}")" title="Manage"><Icon Type="Icon.IconType.Edit" /></a>
+                    <a href="@($"users/delete?id={user.Id}")" title="Delete"><Icon Type="Icon.IconType.Delete" /></a>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+@code {
+    private List<UserSummary> users = [];
+
+    protected override async Task OnInitializedAsync() => users = await UserAdmin.ListAsync();
+}

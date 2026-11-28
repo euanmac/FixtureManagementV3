@@ -1,0 +1,16 @@
+@if (User.IsLocked)
+{
+    <span class="badge text-bg-danger">Locked</span>
+}
+else if (!User.EmailConfirmed)
+{
+    <span class="badge text-bg-warning" title="Self-registered and never confirmed, so they can't sign in. Set a password to let them in, or delete it.">Not confirmed</span>
+}
+else
+{
+    <span class="badge text-bg-success">Active</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public UserSummary User { get; set; } = default!;
+}

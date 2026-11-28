@@ -1,0 +1,83 @@
+@page "/users/create"
+@attribute [Authorize(Roles = UserAdminService.AdminRole)]
+@using System.ComponentModel.DataAnnotations
+@inject UserAdminService UserAdmin
+
+<PageTitle>Add user</PageTitle>
+
+<h1>Add user</h1>
+<hr />
+
+@if (created is not null)
+{
+    @* Shown in this response rather than after a redirect, so the password never goes in a URL. *@
+    <LoginDetails Email="@created.Email" Password="@(created.Password ?? "")" IsNew="true" />
+    <p>
+        <a href="users">Back to users</a> | <a href="@($"users/edit?id={created.UserId}")">Manage this user</a> |
+        <a href="users/create">Add another</a>
+    </p>
+}
+else
+{
+    <div class="row">
+        <div class="col-md-5">
+            <EditForm method="post" Model="Input" OnValidSubmit="AddUser" FormName="create" Enhance>
+                <DataAnnotationsValidator />
+                @foreach (var error in errors)
+                {
+                    <div class="alert alert-danger" role="alert">@error</div>
+                }
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email</label>
+                    <InputText id="email" @bind-Value="Input!.Email" class="form-control" autocomplete="off" />
+                    <ValidationMessage For="() => Input!.Email" class="text-danger" />
+                </div>
+                <div class="mb-3">
+                    <label for="password" class="form-label">Password</label>
+                    <InputText id="password" @bind-Value="Input!.Password" class="form-control" autocomplete="new-password" />
+                    <div class="form-text">Leave blank to make one up. At least 6 characters, with an upper- and lower-case letter, a number and a symbol.</div>
+                </div>
+                <div class="mb-3 form-check">
+                    <InputCheckbox id="admin" @bind-Value="Input!.IsAdmin" class="form-check-input" />
+                    <label for="admin" class="form-check-label">Admin (can open Settings and manage users)</label>
+                </div>
+                <button class="btn btn-primary" type="submit">Add user</button>
+                <a class="btn btn-secondary" href="users">Back</a>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    // BL0008: no initializer on a [SupplyParameterFromForm] property; create it in OnInitialized.
+    [SupplyParameterFromForm]
+    private InputModel? Input { get; set; }
+
+    private IReadOnlyList<string> errors = [];
+    private Created? created;
+
+    protected override void OnInitialized() => Input ??= new();
+
+    private async Task AddUser()
+    {
+        var result = await UserAdmin.CreateAsync(Input!.Email, Input.Password, Input.IsAdmin);
+        if (!result.Succeeded)
+        {
+            errors = result.Errors;
+            return;
+        }
+        created = new Created(Input.Email.Trim(), result.Password, result.UserId);
+    }
+
+    private sealed record Created(string Email, string? Password, string? UserId);
+
+    private sealed class InputModel
+    {
+        [Required, EmailAddress]
+        public string Email { get; set; } = "";
+
+        public string? Password { get; set; }
+
+        public bool IsAdmin { get; set; }
+    }
+}

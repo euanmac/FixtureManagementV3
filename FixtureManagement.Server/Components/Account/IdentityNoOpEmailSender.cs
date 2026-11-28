@@ -4,7 +4,7 @@ using FixtureManagement.Server.Data;
 
 namespace FixtureManagement.Server.Components.Account;
 
-// Remove the "else if (EmailSender is IdentityNoOpEmailSender)" block from RegisterConfirmation.razor after updating with a real implementation.
+// The site sends no email yet: admins add logins and set passwords on the Users page and email people themselves.
 internal sealed class IdentityNoOpEmailSender : IEmailSender<ApplicationUser>
 {
     private readonly IEmailSender emailSender = new NoOpEmailSender();

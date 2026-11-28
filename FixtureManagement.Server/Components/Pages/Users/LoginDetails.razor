@@ -1,0 +1,48 @@
+@* Shown once after adding a user or setting a password: the password, plus a mailto: link that opens the
+   admin's own mail program with the details filled in (the site doesn't send email itself). *@
+@inject NavigationManager NavigationManager
+
+<div class="alert alert-success" role="status">
+    <p class="mb-2">@Heading</p>
+    <dl class="row mb-2">
+        <dt class="col-sm-2">Email</dt>
+        <dd class="col-sm-10">@Email</dd>
+        <dt class="col-sm-2">Password</dt>
+        <dd class="col-sm-10"><code class="fs-5">@Password</code></dd>
+    </dl>
+    <p class="mb-2"><small>This is the only time the password is shown. Send it to them now.</small></p>
+    <a class="btn btn-primary" href="@MailtoLink">Email them</a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Email { get; set; } = "";
+    [Parameter, EditorRequired] public string Password { get; set; } = "";
+    /// <summary>True for a new login, false for a new password on an existing one.</summary>
+    [Parameter] public bool IsNew { get; set; }
+
+    private string Heading => IsNew ? "Login added." : "Password changed. They've been signed out everywhere else.";
+
+    private string MailtoLink
+    {
+        get
+        {
+            var site = NavigationManager.BaseUri;
+            var subject = IsNew ? "Your Fixture Manager login" : "Your new Fixture Manager password";
+            var opening = IsNew
+                ? $"You now have a login for Fixture Manager: {site}"
+                : $"Your Fixture Manager password has been changed: {site}";
+            var body = $"""
+                Hi,
+
+                {opening}
+
+                Email: {Email}
+                Password: {Password}
+
+                Once you've signed in, you can change the password: click your email address in the menu, then Password.
+                """;
+            // The address stays unescaped: some mail programs don't decode %40 in the "to" part.
+            return $"mailto:{Email}?subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body)}";
+        }
+    }
+}

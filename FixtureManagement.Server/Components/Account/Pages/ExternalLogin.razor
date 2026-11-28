@@ -1,4 +1,4 @@
-﻿@page "/Account/ExternalLogin"
+@page "/Account/ExternalLogin"
 
 @using System.ComponentModel.DataAnnotations
 @using System.Security.Claims
@@ -137,6 +137,10 @@
             RedirectManager.RedirectToWithStatus("Account/Login", "Error loading external login information during confirmation.", HttpContext);
         }
 
+        // Self-registration is closed: only admins add logins (Users page). No external providers are set up
+        // today; if one is added, an admin's user can link it under Account/Manage/ExternalLogins instead.
+        RedirectManager.RedirectToWithStatus("Account/Login", "Error: ask a Fixture Manager admin to add a login for you.", HttpContext);
+
         var emailStore = GetEmailStore();
         var user = CreateUser();
 
@@ -163,7 +167,7 @@
                 // If account confirmation is required, we need to show the link if we don't have a real email sender
                 if (UserManager.Options.SignIn.RequireConfirmedAccount)
                 {
-                    RedirectManager.RedirectTo("Account/RegisterConfirmation", new() { ["email"] = Input.Email });
+                    RedirectManager.RedirectTo("Account/Login");
                 }
 
                 await SignInManager.SignInAsync(user, isPersistent: false, externalLoginInfo.LoginProvider);

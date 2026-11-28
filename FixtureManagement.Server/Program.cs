@@ -99,6 +99,7 @@ builder.Services.AddScoped<ITeamContactService, EfTeamContactService>();
 builder.Services.AddScoped<IFixtureService, EfFixtureService>();
 builder.Services.AddScoped<ISourceUploadService, EfSourceUploadService>();
 builder.Services.AddScoped<IReconciliationService, EfReconciliationService>();
+builder.Services.AddScoped<UserAdminService>();   // Users page (admins add/manage logins; no self-registration)
 builder.Services.AddHttpContextAccessor();   // EfReconciliationService records who made a decision
 builder.Services.AddSingleton(TimeProvider.System);
 
@@ -138,7 +139,12 @@ app.MapRazorComponents<App>()
 app.MapAdditionalIdentityEndpoints();
 
 // Token login for API clients: POST /api/auth/login, POST /api/auth/refresh, etc.
-app.MapGroup("/api/auth").WithTags("Auth").MapIdentityApi<ApplicationUser>();
+// Self-registration is closed (admins add logins on the Users page), so /api/auth/register answers 404.
+app.MapGroup("/api/auth").WithTags("Auth").MapIdentityApi<ApplicationUser>()
+    .AddEndpointFilter((context, next) =>
+        context.HttpContext.Request.Path.Equals("/api/auth/register", StringComparison.OrdinalIgnoreCase)
+            ? ValueTask.FromResult<object?>(Results.NotFound())
+            : next(context));
 
 app.MapEventEndpoints();   // FullCalendar feed (calendar-specific JSON)
 app.MapTeamEndpoints();

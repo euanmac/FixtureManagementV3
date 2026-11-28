@@ -50,14 +50,27 @@ public sealed class TestWebApplicationFactory : WebApplicationFactory<Program>
     }
 
     /// <summary>A client that sends a bearer token obtained from POST /api/auth/login.</summary>
-    public async Task<HttpClient> CreateAuthenticatedClientAsync()
+    public Task<HttpClient> CreateAuthenticatedClientAsync() => CreateAuthenticatedClientAsync(UserEmail, UserPassword);
+
+    /// <summary>As above, signed in as another user (e.g. an admin added with <see cref="CreateUserAsync"/>).</summary>
+    public async Task<HttpClient> CreateAuthenticatedClientAsync(string email, string password, WebApplicationFactoryClientOptions? options = null)
     {
-        var client = CreateClient();
-        var response = await client.PostAsJsonAsync("/api/auth/login", new { email = UserEmail, password = UserPassword });
+        var client = options is null ? CreateClient() : CreateClient(options);
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
         response.EnsureSuccessStatusCode();
         var token = await response.Content.ReadFromJsonAsync<AccessTokenResponse>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token!.AccessToken);
         return client;
+    }
+
+    /// <summary>Adds a confirmed login (optionally an admin) the way the Users page does.</summary>
+    public async Task CreateUserAsync(string email, string password, bool isAdmin = false)
+    {
+        using var scope = Services.CreateScope();
+        var result = await scope.ServiceProvider.GetRequiredService<FixtureManagement.Server.Services.UserAdminService>()
+            .CreateAsync(email, password, isAdmin);
+        if (!result.Succeeded)
+            throw new InvalidOperationException(string.Join("; ", result.Errors));
     }
 
     /// <summary>Adds rows straight into the test database (e.g. pitches, which the API can't create).</summary>

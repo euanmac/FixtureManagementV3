@@ -1,0 +1,161 @@
+@page "/users/edit"
+@attribute [Authorize(Roles = UserAdminService.AdminRole)]
+@inject UserAdminService UserAdmin
+@inject NavigationManager NavigationManager
+
+<PageTitle>Manage user</PageTitle>
+
+<h1>Manage user</h1>
+<hr />
+
+@if (user is not null)
+{
+    <dl class="row">
+        <dt class="col-sm-2">Email</dt>
+        <dd class="col-sm-10">@user.Email</dd>
+        <dt class="col-sm-2">Admin</dt>
+        <dd class="col-sm-10">@(user.IsAdmin ? "Yes" : "No")</dd>
+        <dt class="col-sm-2">Status</dt>
+        <dd class="col-sm-10"><UserStatus User="user" /></dd>
+    </dl>
+
+    @foreach (var error in errors)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (message is not null)
+    {
+        <div class="alert alert-success" role="status">@message</div>
+    }
+    @if (newPassword is not null)
+    {
+        <LoginDetails Email="@user.Email" Password="@newPassword" IsNew="false" />
+    }
+
+    <h2 class="h4 mt-4">Set a new password</h2>
+    <p>For when they've forgotten it. This also lets in a login that was never confirmed, and clears a lock from too many wrong passwords.</p>
+    <div class="row">
+        <div class="col-md-5">
+            <EditForm method="post" Model="Password" OnValidSubmit="SetPassword" FormName="password" Enhance>
+                <div class="mb-3">
+                    <label for="password" class="form-label">New password</label>
+                    <InputText id="password" @bind-Value="Password!.NewPassword" class="form-control" autocomplete="new-password" />
+                    <div class="form-text">Leave blank to make one up.</div>
+                </div>
+                <button class="btn btn-primary" type="submit">Set password</button>
+            </EditForm>
+        </div>
+    </div>
+
+    @if (!isSelf)
+    {
+        <h2 class="h4 mt-4">Admin</h2>
+        <form method="post" @formname="admin" @onsubmit="SetAdmin" data-enhance>
+            <AntiforgeryToken />
+            <input type="hidden" name="MakeAdmin" value="@((!user.IsAdmin).ToString())" />
+            <button class="btn btn-outline-primary" type="submit">@(user.IsAdmin ? "Remove Admin" : "Make Admin")</button>
+        </form>
+
+        <h2 class="h4 mt-4">Sign-in</h2>
+        <p>A locked login can't sign in to the website, the app or the extension. Their past changes stay as they are.</p>
+        <form method="post" @formname="lock" @onsubmit="SetLocked" data-enhance>
+            <AntiforgeryToken />
+            <input type="hidden" name="Lock" value="@((!user.IsLocked).ToString())" />
+            <button class="btn @(user.IsLocked ? "btn-outline-success" : "btn-outline-danger")" type="submit">@(user.IsLocked ? "Unlock" : "Lock")</button>
+        </form>
+    }
+    else
+    {
+        <p class="mt-4"><em>This is you, so you can't remove your own Admin, lock or delete yourself here.</em></p>
+    }
+
+    <p class="mt-4">
+        <a href="users">Back to users</a>
+        @if (!isSelf)
+        {
+            <text> | </text><a class="text-danger" href="@($"users/delete?id={user.Id}")">Delete this user</a>
+        }
+    </p>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Id { get; set; }
+
+    // BL0008: no initializer on a [SupplyParameterFromForm] property; create it in OnInitialized.
+    [SupplyParameterFromForm(FormName = "password")]
+    private PasswordModel? Password { get; set; }
+
+    // The value the button asked for (not a toggle), so posting the same form twice doesn't flip it back.
+    [SupplyParameterFromForm(FormName = "admin")]
+    private bool? MakeAdmin { get; set; }
+
+    [SupplyParameterFromForm(FormName = "lock")]
+    private bool? Lock { get; set; }
+
+    private UserSummary? user;
+    private bool isSelf;
+    private string? currentUserId;
+    private IReadOnlyList<string> errors = [];
+    private string? message;
+    private string? newPassword;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Password ??= new();
+        currentUserId = UserAdmin.CurrentUserId(HttpContext.User);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        user = await UserAdmin.GetAsync(Id);
+        if (user is null)
+        {
+            NavigationManager.NavigateTo("users");
+            return;
+        }
+        isSelf = user.Id == currentUserId;
+    }
+
+    private async Task SetPassword()
+    {
+        var result = await UserAdmin.SetPasswordAsync(Id, Password!.NewPassword);
+        await ShowAsync(result, null);
+        if (result.Succeeded)
+            newPassword = result.Password;
+    }
+
+    private async Task SetAdmin()
+    {
+        if (MakeAdmin is null)
+            return;
+        await ShowAsync(await UserAdmin.SetAdminAsync(Id, MakeAdmin.Value, currentUserId),
+            MakeAdmin.Value ? "They're now an admin." : "They're no longer an admin.");
+    }
+
+    private async Task SetLocked()
+    {
+        if (Lock is null)
+            return;
+        await ShowAsync(await UserAdmin.SetLockedAsync(Id, Lock.Value, currentUserId),
+            Lock.Value ? "Locked: they can't sign in now." : "Unlocked: they can sign in again.");
+    }
+
+    private async Task ShowAsync(UserAdminResult result, string? success)
+    {
+        if (result.Succeeded)
+            message = success;
+        else
+            errors = result.Errors;
+        await LoadAsync();   // show the new state
+    }
+
+    private sealed class PasswordModel
+    {
+        public string? NewPassword { get; set; }
+    }
+}
