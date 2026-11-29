@@ -70,10 +70,10 @@
     }
 
     <p class="mt-4">
-        <a href="users">Back to users</a>
+        <a class="btn btn-secondary" href="users">Back</a>
         @if (!isSelf)
         {
-            <text> | </text><a class="text-danger" href="@($"users/delete?id={user.Id}")">Delete this user</a>
+            <a class="btn btn-outline-danger" href="@($"users/delete?id={user.Id}")">Delete this user</a>
         }
     </p>
 }

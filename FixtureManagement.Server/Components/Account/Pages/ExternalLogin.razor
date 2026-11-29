@@ -138,7 +138,7 @@
         }
 
         // Self-registration is closed: only admins add logins (Users page). No external providers are set up
-        // today; if one is added, an admin's user can link it under Account/Manage/ExternalLogins instead.
+        // today; adding one would also need a way to link it to an existing login.
         RedirectManager.RedirectToWithStatus("Account/Login", "Error: ask a Fixture Manager admin to add a login for you.", HttpContext);
 
         var emailStore = GetEmailStore();

@@ -13,8 +13,9 @@
     @* Shown in this response rather than after a redirect, so the password never goes in a URL. *@
     <LoginDetails Email="@created.Email" Password="@(created.Password ?? "")" IsNew="true" />
     <p>
-        <a href="users">Back to users</a> | <a href="@($"users/edit?id={created.UserId}")">Manage this user</a> |
-        <a href="users/create">Add another</a>
+        <a class="btn btn-secondary" href="users">Back</a>
+        <a class="btn btn-outline-primary" href="@($"users/edit?id={created.UserId}")">Manage this user</a>
+        <a class="btn btn-outline-primary" href="users/create">Add another</a>
     </p>
 }
 else

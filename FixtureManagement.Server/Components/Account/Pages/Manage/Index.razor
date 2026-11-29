@@ -1,4 +1,9 @@
 ﻿@page "/Account/Manage"
+@page "/Account/Manage/ChangePassword"
+
+@* The signed-in user's own page (their email in the menu): just their email and a change-password form.
+   The template's other pages (profile phone number, change email, two-factor set-up, personal data, external
+   logins) were removed on 2026-11-28; admins manage everything else on the Users page. *@
 
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Identity
@@ -8,70 +13,93 @@
 @inject SignInManager<ApplicationUser> SignInManager
 @inject IdentityUserAccessor UserAccessor
 @inject IdentityRedirectManager RedirectManager
+@inject ILogger<Index> Logger
 
-<PageTitle>Profile</PageTitle>
+<PageTitle>My account</PageTitle>
 
-<h3>Profile</h3>
-<StatusMessage />
+<h1>My account</h1>
+<hr />
+<dl class="row">
+    <dt class="col-sm-2">Email</dt>
+    <dd class="col-sm-10">@user.Email</dd>
+</dl>
 
+<h2 class="h4 mt-4">Change password</h2>
+<StatusMessage Message="@message" />
 <div class="row">
-    <div class="col-xl-6">
-        <EditForm Model="Input" FormName="profile" OnValidSubmit="OnValidSubmitAsync" method="post">
+    <div class="col-md-5">
+        <EditForm Model="Input" FormName="change-password" OnValidSubmit="OnValidSubmitAsync" method="post">
             <DataAnnotationsValidator />
             <ValidationSummary class="text-danger" role="alert" />
             <div class="form-floating mb-3">
-                <input type="text" value="@username" id="username" class="form-control" placeholder="Choose your username." disabled />
-                <label for="username" class="form-label">Username</label>
+                <InputText type="password" @bind-Value="Input!.OldPassword" id="Input.OldPassword" class="form-control" autocomplete="current-password" aria-required="true" placeholder="Enter the current password" />
+                <label for="Input.OldPassword" class="form-label">Current password</label>
+                <ValidationMessage For="() => Input!.OldPassword" class="text-danger" />
             </div>
             <div class="form-floating mb-3">
-                <InputText @bind-Value="Input.PhoneNumber" id="Input.PhoneNumber" class="form-control" placeholder="Enter your phone number" />
-                <label for="Input.PhoneNumber" class="form-label">Phone number</label>
-                <ValidationMessage For="() => Input.PhoneNumber" class="text-danger" />
+                <InputText type="password" @bind-Value="Input!.NewPassword" id="Input.NewPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Enter the new password" />
+                <label for="Input.NewPassword" class="form-label">New password</label>
+                <ValidationMessage For="() => Input!.NewPassword" class="text-danger" />
             </div>
-            <button type="submit" class="w-100 btn btn-lg btn-primary">Save</button>
+            <div class="form-floating mb-3">
+                <InputText type="password" @bind-Value="Input!.ConfirmPassword" id="Input.ConfirmPassword" class="form-control" autocomplete="new-password" aria-required="true" placeholder="Enter the new password again" />
+                <label for="Input.ConfirmPassword" class="form-label">Confirm new password</label>
+                <ValidationMessage For="() => Input!.ConfirmPassword" class="text-danger" />
+            </div>
+            <div class="form-text mb-3">At least 6 characters, with an upper- and lower-case letter, a number and a symbol.</div>
+            <button type="submit" class="btn btn-primary">Change password</button>
         </EditForm>
     </div>
 </div>
+<p class="mt-4"><small>Forgotten it, or need your email changed? Ask a Fixture Manager admin.</small></p>
 
 @code {
+    private string? message;
     private ApplicationUser user = default!;
-    private string? username;
-    private string? phoneNumber;
 
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
+    // BL0008: no initializer on a [SupplyParameterFromForm] property; create it in OnInitialized.
     [SupplyParameterFromForm]
-    private InputModel Input { get; set; } = new();
+    private InputModel? Input { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        Input ??= new();
         user = await UserAccessor.GetRequiredUserAsync(HttpContext);
-        username = await UserManager.GetUserNameAsync(user);
-        phoneNumber = await UserManager.GetPhoneNumberAsync(user);
-
-        Input.PhoneNumber ??= phoneNumber;
     }
 
     private async Task OnValidSubmitAsync()
     {
-        if (Input.PhoneNumber != phoneNumber)
+        var result = await UserManager.ChangePasswordAsync(user, Input!.OldPassword, Input.NewPassword);
+        if (!result.Succeeded)
         {
-            var setPhoneResult = await UserManager.SetPhoneNumberAsync(user, Input.PhoneNumber);
-            if (!setPhoneResult.Succeeded)
-            {
-                RedirectManager.RedirectToCurrentPageWithStatus("Error: Failed to set phone number.", HttpContext);
-            }
+            message = $"Error: {string.Join(" ", result.Errors.Select(error => error.Description))}";
+            return;
         }
 
         await SignInManager.RefreshSignInAsync(user);
-        RedirectManager.RedirectToCurrentPageWithStatus("Your profile has been updated", HttpContext);
+        Logger.LogInformation("User changed their password.");
+        RedirectManager.RedirectToWithStatus("Account/Manage", "Your password has been changed.", HttpContext);
     }
 
     private sealed class InputModel
     {
-        [Phone]
-        [Display(Name = "Phone number")]
-        public string? PhoneNumber { get; set; }
+        [Required]
+        [DataType(DataType.Password)]
+        [Display(Name = "Current password")]
+        public string OldPassword { get; set; } = "";
+
+        [Required]
+        [StringLength(100, ErrorMessage = "The {0} must be at least {2} and at most {1} characters long.", MinimumLength = 6)]
+        [DataType(DataType.Password)]
+        [Display(Name = "New password")]
+        public string NewPassword { get; set; } = "";
+
+        [DataType(DataType.Password)]
+        [Display(Name = "Confirm new password")]
+        [Compare("NewPassword", ErrorMessage = "The new password and confirmation password do not match.")]
+        public string ConfirmPassword { get; set; } = "";
     }
 }

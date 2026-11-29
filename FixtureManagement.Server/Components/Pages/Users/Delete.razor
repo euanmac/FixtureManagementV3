@@ -18,8 +18,8 @@
     <p>They won't be able to sign in. Changes they made stay as they are. If they might come back, <a href="@($"users/edit?id={user.Id}")">lock the login</a> instead.</p>
     <form method="post" @formname="delete" @onsubmit="DeleteUser" data-enhance>
         <AntiforgeryToken />
-        <button type="submit" class="btn btn-danger">Delete</button> |
-        <a href="users">Back to users</a>
+        <button type="submit" class="btn btn-danger">Delete</button>
+        <a class="btn btn-secondary" href="users">Back</a>
     </form>
 }
 

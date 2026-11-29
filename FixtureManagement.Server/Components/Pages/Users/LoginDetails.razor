@@ -39,7 +39,7 @@
                 Email: {Email}
                 Password: {Password}
 
-                Once you've signed in, you can change the password: click your email address in the menu, then Password.
+                Once you've signed in, you can change the password: click your email address in the menu.
                 """;
             // The address stays unescaped: some mail programs don't decode %40 in the "to" part.
             return $"mailto:{Email}?subject={Uri.EscapeDataString(subject)}&body={Uri.EscapeDataString(body)}";
