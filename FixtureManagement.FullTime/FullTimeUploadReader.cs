@@ -6,19 +6,23 @@ using FixtureManagement.Shared.Reconciliation;
 namespace FixtureManagement.FullTime;
 
 /// <summary>
-/// Turns the FullTime team pages the browser extension sent into fixtures for an upload. Pure.
-/// A page only counts if it looks like a FullTime team page: a blocked or error page has no fixtures in it, and
+/// Turns the team pages the browser extension sent into fixtures for an upload. Pure. Each team's page is from the
+/// site its fixtures are on: the JPL schedule (on GotSport) for a team with both JPL ids, otherwise FullTime.
+/// A page only counts if it looks like a team page from that site: a blocked or error page has no fixtures in it, and
 /// treating it as "this team has no fixtures" would make every one of the team's app fixtures look deleted.
 /// </summary>
 public static class FullTimeUploadReader
 {
     /// <summary>The SourceUpload.Source value for FullTime uploads.</summary>
     public const string Source = "FullTime";
+    /// <summary>The SourceUpload.Source value for JPL uploads (pages from GotSport).</summary>
+    public const string JplSource = "JPL";
 
     public sealed record Result(IReadOnlyList<Guid> TeamIds, IReadOnlyList<SourceFixture> Fixtures,
         IReadOnlyList<FullTimePageErrorDto> Failed, IReadOnlyList<FullTimeTypeCodeDto> UnknownTypeCodes);
 
-    public static Result Read(IReadOnlyList<FullTimePageDto> pages, IReadOnlyCollection<TeamDto> teams)
+    /// <param name="clubName">The club's name, e.g. "Thame United" (JPL: a venue with it in is ours).</param>
+    public static Result Read(IReadOnlyList<FullTimePageDto> pages, IReadOnlyCollection<TeamDto> teams, string clubName)
     {
         var teamsById = teams.ToDictionary(t => t.Id);
         var teamIds = new List<Guid>();
@@ -30,6 +34,7 @@ public static class FullTimeUploadReader
             teamsById.TryGetValue(page.TeamId, out var team);
             string? error =
                 team is null ? "Not a team on the site."
+                : team.IsOnJpl ? JplPageError(page, team, teamIds)
                 : string.IsNullOrWhiteSpace(team.FullTimeLeagueId) || string.IsNullOrWhiteSpace(team.FullTimeTeamId) ? "The team has no FullTime ids."
                 : teamIds.Contains(team.Id) ? "The team's page was sent more than once."
                 : !LooksLikeATeamPage(page.Html) ? "This isn't a FullTime team page (FullTime may have blocked the request, or changed its pages)."
@@ -39,7 +44,9 @@ public static class FullTimeUploadReader
             {
                 try
                 {
-                    fixtures.AddRange(FullTimeParser.ParseTeamPage(page.Html, team!));
+                    fixtures.AddRange(team!.IsOnJpl
+                        ? JplScheduleParser.ParseTeamPage(page.Html, team, clubName)
+                        : FullTimeParser.ParseTeamPage(page.Html, team));
                     teamIds.Add(team!.Id);
                 }
                 catch (FormatException e)
@@ -75,6 +82,12 @@ public static class FullTimeUploadReader
                 };
             })
             .ToList();
+
+    private static string? JplPageError(FullTimePageDto page, TeamDto team, List<Guid> done) =>
+        done.Contains(team.Id) ? "The team's page was sent more than once."
+        : !JplScheduleParser.LooksLikeASchedulePage(page.Html)
+            ? "This isn't a JPL schedule page from GotSport (GotSport may have asked the browser to verify first – open the page in a tab, then send again)."
+        : null;
 
     /// <summary>A team page has a fixtures or results table. Blocked/error pages have neither.</summary>
     private static bool LooksLikeATeamPage(string html) =>

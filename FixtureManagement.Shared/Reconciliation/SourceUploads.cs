@@ -12,6 +12,18 @@ public static class SourceUploads
     public static string Part(string source, string part) => $"{source}:{part}";
 
     /// <summary>
+    /// The sources a review of <paramref name="source"/> combines. Reviewing "FullTime" (Review FullTime, Gameweek)
+    /// means reviewing the league sites, so it also takes the JPL uploads (Junior Premier League teams, read from GotSport); a team is
+    /// only ever on one of them, and its decisions stay under "FullTime".
+    /// </summary>
+    public static IReadOnlyList<string> CombinedSources(string source) =>
+        source == "FullTime" ? ["FullTime", "JPL"] : [source];
+
+    /// <summary>Whether an upload (by its Source, e.g. "JPL:JPL") is part of what <paramref name="source"/> combines.</summary>
+    public static bool IsPartOf(string source, string uploadSource) =>
+        CombinedSources(source).Any(s => uploadSource == s || uploadSource.StartsWith(s + ":", StringComparison.Ordinal));
+
+    /// <summary>
     /// Each team's fixtures come from the most recent upload that covers the team (a team that changed league may be in
     /// two parts). Fixtures keep their own upload's time and uploader. The combined upload is stamped with the most
     /// recent part, and covers from the latest start date of the parts used, so no part is compared before it began.

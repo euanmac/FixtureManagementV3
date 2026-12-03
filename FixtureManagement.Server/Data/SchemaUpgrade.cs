@@ -3,10 +3,10 @@ using Microsoft.EntityFrameworkCore;
 namespace FixtureManagement.Server.Data;
 
 /// <summary>
-/// Adds tables introduced after the original schema to an existing database, at start-up. There are no EF
-/// migrations for the app's tables, so this is how production, the test sites and local copies get new tables.
+/// Adds tables and columns introduced after the original schema to an existing database, at start-up. There are no EF
+/// migrations for the app's tables, so this is how production, the test sites and local copies get them.
 ///
-/// Only adds tables and indexes (never alters or drops anything), and only to a database that already has the
+/// Only adds tables, indexes and nullable columns (never changes or drops anything), and only to a database that already has the
 /// app's tables: a blank database is left to EnsureCreated (the tests), which skips everything if any table exists.
 /// The SQL is EF's own (dotnet ef dbcontext script) with IF NOT EXISTS; SchemaUpgradeTests checks it still
 /// matches the model.
@@ -53,6 +53,13 @@ public static class SchemaUpgrade
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_ReconciliationDecision_Key" ON "ReconciliationDecision" ("Key");
         """;
 
+    /// <summary>Columns added to existing tables: (table, column, EF's column definition). Added when missing.</summary>
+    private static readonly (string Table, string Column, string Definition)[] NewColumns =
+    [
+        ("Team", "JplTeamId", "TEXT NULL"),
+        ("Team", "JplCompetitionId", "TEXT NULL"),
+    ];
+
     /// <returns>True if the database had the app's tables (so the upgrade ran), false if it was left alone.</returns>
     public static bool Apply(AppDBContext db)
     {
@@ -62,6 +69,15 @@ public static class SchemaUpgrade
         if (!hasAppTables) return false;
 
         db.Database.ExecuteSqlRaw(ReconciliationTables);
+
+        foreach (var (table, column, definition) in NewColumns)
+        {
+            var exists = db.Database
+                .SqlQueryRaw<int>($"SELECT COUNT(*) AS \"Value\" FROM pragma_table_info('{table}') WHERE name = '{column}'")
+                .AsEnumerable().Single() > 0;
+            if (!exists)
+                db.Database.ExecuteSqlRaw($"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition}");
+        }
         return true;
     }
 }

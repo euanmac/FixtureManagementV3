@@ -63,7 +63,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
     {
         var page = await RenderLoadedAsync();
 
-        Assert.Contains("Compared with the FullTime fetch of", page.Markup);
+        Assert.Contains("Compared with the FullTime / JPL fetch of", page.Markup);
         Assert.Contains("me@example.com", page.Markup);
         Assert.NotNull(page.Find("a[href='fixtures/review']"));
         Assert.Empty(FullTime.ReceivedCalls());                         // no live FullTime fetching
@@ -123,7 +123,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
 
         var page = await RenderLoadedAsync();
 
-        Assert.Contains("Nothing has been fetched from FullTime yet", page.Markup);
+        Assert.Contains("Nothing has been fetched from FullTime or the JPL yet", page.Markup);
         Assert.Contains("Same FC", page.Markup);
     }
 

@@ -180,4 +180,38 @@ public class TeamDtoTests
         Assert.Equal(DayOfWeek.Saturday, TeamRules.MatchDay(League.OxSenior));
         Assert.Equal("DarkOliveGreen", TeamRules.Colour(League.OxSenior));
     }
+
+    [Theory]
+    [InlineData("59434", "4481576", true)]
+    [InlineData("59434", "", false)]
+    [InlineData(null, "4481576", false)]
+    [InlineData(" ", "4481576", false)]
+    public void A_team_is_on_the_JPL_schedule_with_both_JPL_ids(string? competitionId, string? teamId, bool expected)
+    {
+        var team = new TeamDto { JplCompetitionId = competitionId, JplTeamId = teamId };
+
+        Assert.Equal(expected, team.IsOnJpl);
+        Assert.Equal(expected, team.IsOnLeagueSite);
+        Assert.Equal(expected ? "JPL" : "FullTime", team.LeagueSite);
+    }
+
+    [Fact]
+    public void The_JPL_schedule_link_is_the_GotSport_page_for_the_competition_and_team()
+    {
+        var team = new TeamDto { JplCompetitionId = " 59434 ", JplTeamId = "4481576 " };
+
+        Assert.Equal("https://system.gotsport.com/org_event/events/59434/schedules?team=4481576", team.JplScheduleURL);
+        Assert.Equal("", new TeamDto().JplScheduleURL);
+    }
+
+    [Fact]
+    public void JPL_ids_must_be_numbers()
+    {
+        var team = new TeamDto { Name = "JPL", JplCompetitionId = "events/59434", JplTeamId = "4481576" };
+        var errors = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+
+        Assert.False(System.ComponentModel.DataAnnotations.Validator.TryValidateObject(
+            team, new System.ComponentModel.DataAnnotations.ValidationContext(team), errors, validateAllProperties: true));
+        Assert.Equal([nameof(TeamDto.JplCompetitionId)], errors.SelectMany(e => e.MemberNames));
+    }
 }

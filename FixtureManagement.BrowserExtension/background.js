@@ -1,14 +1,18 @@
-// Fixture Manager – FullTime: the background worker.
+// Fixture Manager – league fixtures: the background worker.
 //
 // When the user clicks Send in the popup:
-//   1. ask Fixture Manager which FullTime team pages to fetch (GET /api/fulltime/plan),
-//   2. fetch each page from inside the user's FullTime tab, one at a time with a pause between them,
+//   1. ask Fixture Manager which team pages to fetch (GET /api/fulltime/plan): FullTime team pages, and JPL
+//      (Junior Premier League) schedule pages, which the JPL publishes on GotSport,
+//   2. fetch each page from inside the user's own tab for that site, one at a time with a pause between them –
+//      FullTime from an open FullTime tab; JPL from a GotSport tab, opened in the background if there isn't one,
 //   3. send the pages, unchanged, to Fixture Manager (POST /api/fulltime/upload), which reads and saves them.
 // Only ever runs when the user clicks Send – never in the background or on a schedule.
 // Progress is kept in chrome.storage.session so the popup can be closed and reopened.
 
 const PAUSE_BETWEEN_PAGES_MS = 1500;
 const FULLTIME_ORIGIN = "https://fulltime.thefa.com";
+const JPL_ORIGIN = "https://system.gotsport.com";       // where the JPL publishes its schedules
+const JPL_READY_TIMEOUT_MS = 30000;
 
 // ---------- state shown by the popup ----------
 
@@ -89,7 +93,7 @@ async function callApi(path, options = {}) {
   return response;
 }
 
-// ---------- fetching FullTime pages ----------
+// ---------- the tabs pages are fetched from ----------
 
 async function findFullTimeTab() {
   const tabs = await chrome.tabs.query({ url: `${FULLTIME_ORIGIN}/*` });
@@ -97,7 +101,53 @@ async function findFullTimeTab() {
   return tabs.find((t) => t.active) || tabs[0];
 }
 
-/** Fetches a FullTime page from inside the FullTime tab, so it's an ordinary request from this browser. */
+/**
+ * A GotSport tab to fetch the JPL schedules from. Uses one that's open; otherwise opens the first JPL page in a
+ * background tab, as if the user had opened it. GotSport checks a browser first ("Please verify to continue"); this
+ * waits for that check to finish on its own and never tries to answer it. If it doesn't finish (e.g. it wants the
+ * user to pick pictures), the tab is shown so the user can finish it, and an error says to click Send again.
+ * Returns { tab, opened } – opened tabs are closed again when the run ends.
+ */
+async function getJplTab(firstPageUrl) {
+  const open = await chrome.tabs.query({ url: `${JPL_ORIGIN}/*` });
+  let tab = open.find((t) => t.active) || open[0];
+  const opened = !tab;
+  if (opened) tab = await chrome.tabs.create({ url: firstPageUrl, active: false });
+
+  const deadline = Date.now() + JPL_READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (await jplTabIsReady(tab.id)) return { tab, opened };
+    await sleep(1000);
+  }
+  await chrome.tabs.update(tab.id, { active: true });
+  throw new JplNotReadyError("GotSport is checking this browser. Finish the check in the GotSport tab, then click Send again.");
+}
+
+class JplNotReadyError extends Error {}
+
+/** The tab has loaded a GotSport page that isn't the "Please verify to continue" check. */
+async function jplTabIsReady(tabId) {
+  try {
+    const current = await chrome.tabs.get(tabId);
+    if (current.status !== "complete") return false;
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => !!document.body && !/verify to continue/i.test(document.body.innerText),
+    });
+    return injection.result === true;
+  } catch {
+    return false;     // still navigating
+  }
+}
+
+/** A fetched JPL page that's GotSport's check rather than a schedule. */
+function isJplCheckPage(html) {
+  return /verify to continue/i.test(html) && !html.includes("Match #");
+}
+
+// ---------- fetching pages ----------
+
+/** Fetches a page from inside the site's own tab, so it's an ordinary request from this browser. */
 async function fetchInTab(tabId, url) {
   const [injection] = await chrome.scripting.executeScript({
     target: { tabId },
@@ -127,37 +177,78 @@ async function getPlan() {
 async function run(leagues) {
   await chrome.storage.session.set({ run: { ...idleState, status: "running", message: "Getting the list of teams…" } });
   try {
-    const tab = await findFullTimeTab();
-
     const plan = await getPlan();
     if (Array.isArray(leagues)) plan.teams = plan.teams.filter((t) => leagues.includes(t.league));
     if (plan.teams.length === 0) throw new Error("No teams to fetch – tick at least one league.");
 
+    // FullTime first (it needs a tab the user opened), then the JPL. Plans from older sites have no "site": FullTime.
+    const fullTimeTeams = plan.teams.filter((t) => t.site !== "JPL");
+    const jplTeams = plan.teams.filter((t) => t.site === "JPL");
+    const fullTimeTab = fullTimeTeams.length > 0 ? await findFullTimeTab() : null;
+
     const pages = [];
     const failed = [];
-    await setState({ total: plan.teams.length, message: "Fetching team pages from FullTime…" });
+    let done = 0;
+    await setState({ total: plan.teams.length });
 
-    for (let i = 0; i < plan.teams.length; i++) {
-      const team = plan.teams[i];
-      await setState({ current: team.displayName, done: i });
+    await fetchPages(fullTimeTeams, fullTimeTab, "FullTime");
 
-      const page = await fetchInTab(tab.id, team.pageUrl);
-      if (page.status === 200) {
-        pages.push({ teamId: team.teamId, html: page.html });
-      } else {
-        failed.push({ teamName: team.displayName, error: page.status === 0 ? `Couldn't reach FullTime (${page.error})` : `FullTime answered ${page.status}` });
-        // Refused: stop rather than keep asking. What was fetched so far is still sent.
-        if (page.status === 403 || page.status === 429) {
-          const skipped = plan.teams.slice(i + 1);
-          skipped.forEach((t) => failed.push({ teamName: t.displayName, error: "Not fetched – FullTime refused an earlier page" }));
-          break;
+    if (jplTeams.length > 0) {
+      await setState({ message: "Opening the JPL schedules on GotSport…", current: "" });
+      let jpl = null;
+      try {
+        jpl = await getJplTab(jplTeams[0].pageUrl);
+      } catch (e) {
+        if (!(e instanceof JplNotReadyError)) throw e;
+        jplTeams.forEach((t) => failed.push({ teamName: t.displayName, error: `Not fetched – ${e.message}` }));
+        done += jplTeams.length;
+        await setState({ done, failed });
+      }
+      if (jpl) {
+        try {
+          await fetchPages(jplTeams, jpl.tab, "the JPL (GotSport)", isJplCheckPage);
+        } finally {
+          if (jpl.opened) await chrome.tabs.remove(jpl.tab.id).catch(() => {});
         }
       }
-      await setState({ done: i + 1, failed });
-      if (i < plan.teams.length - 1) await sleep(PAUSE_BETWEEN_PAGES_MS);
     }
 
-    if (pages.length === 0) throw new Error("No pages could be fetched from FullTime, so nothing was sent.");
+    /**
+     * Fetches each team's page from the tab, adding it to pages or failed. Stops at a refusal (403/429), or at a
+     * page that is the site's browser check (isCheckPage), rather than keep asking. What was fetched is still sent.
+     */
+    async function fetchPages(teams, tab, siteName, isCheckPage = () => false) {
+      if (teams.length === 0) return;
+      await setState({ message: `Fetching team pages from ${siteName}…` });
+      for (let i = 0; i < teams.length; i++) {
+        const team = teams[i];
+        await setState({ current: team.displayName, done });
+
+        const page = await fetchInTab(tab.id, team.pageUrl);
+        const refused = page.status === 403 || page.status === 429 || (page.status === 200 && isCheckPage(page.html));
+        if (page.status === 200 && !refused) {
+          pages.push({ teamId: team.teamId, html: page.html });
+        } else {
+          failed.push({
+            teamName: team.displayName,
+            error: page.status === 0 ? `Couldn't reach ${siteName} (${page.error})`
+              : page.status === 200 ? `${siteName} asked this browser to verify first`
+              : `${siteName} answered ${page.status}`,
+          });
+          if (refused) {
+            teams.slice(i + 1).forEach((t) => failed.push({ teamName: t.displayName, error: `Not fetched – ${siteName} refused an earlier page` }));
+            done += teams.length - i;
+            await setState({ done, failed });
+            return;
+          }
+        }
+        done++;
+        await setState({ done, failed });
+        if (i < teams.length - 1) await sleep(PAUSE_BETWEEN_PAGES_MS);
+      }
+    }
+
+    if (pages.length === 0) throw new Error("No pages could be fetched, so nothing was sent.");
 
     await setState({ current: "", message: `Sending ${pages.length} pages to Fixture Manager…`, failed });
     const uploadResponse = await callApi("api/fulltime/upload", {

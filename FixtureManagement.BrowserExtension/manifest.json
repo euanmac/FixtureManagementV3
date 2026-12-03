@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Fixture Manager – FullTime",
-  "version": "1.0.0",
-  "description": "Fetches your club's FullTime team pages in this browser, when you click Send, and sends them to Fixture Manager.",
+  "name": "Fixture Manager – FullTime & JPL",
+  "version": "1.1.0",
+  "description": "Fetches your club's FullTime team pages and JPL schedules in this browser, when you click Send, and sends them to Fixture Manager.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -11,7 +11,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Fixture Manager – FullTime",
+    "default_title": "Fixture Manager – FullTime & JPL",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -27,6 +27,7 @@
   ],
   "host_permissions": [
     "https://fulltime.thefa.com/*",
+    "https://system.gotsport.com/*",
     "https://tufixturemanager.azurewebsites.net/*",
     "https://tufixturemanager-qa.azurewebsites.net/*",
     "https://euanblazortest2.azurewebsites.net/*",

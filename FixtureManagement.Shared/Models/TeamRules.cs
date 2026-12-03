@@ -32,6 +32,17 @@ public static class TeamRules
         !((fullTimeLeagueId is null || fullTimeTeamId is null)
           || (fullTimeTeamId.Length == 0 && fullTimeTeamId.Length == 0));
 
+    /// <summary>On the Junior Premier League's schedule (GotSport): both JPL ids are filled in.</summary>
+    public static bool IsOnJpl(string? jplCompetitionId, string? jplTeamId) =>
+        !string.IsNullOrWhiteSpace(jplCompetitionId) && !string.IsNullOrWhiteSpace(jplTeamId);
+
+    /// <summary>
+    /// Where a team's fixtures are fetched from, for messages: "JPL" (its schedule on GotSport) when it has both JPL ids,
+    /// otherwise "FullTime" (also the name used for teams on neither, as in "Not on FullTime").
+    /// </summary>
+    public static string LeagueSite(string? jplCompetitionId, string? jplTeamId) =>
+        IsOnJpl(jplCompetitionId, jplTeamId) ? "JPL" : "FullTime";
+
     public static TeamSize TeamSize(AgeGroup ageGroup) => ageGroup switch
     {
         AgeGroup.U6 or AgeGroup.U7 or AgeGroup.U8 => Models.TeamSize._5v5,
@@ -95,4 +106,13 @@ public static class TeamRules
         string.IsNullOrEmpty(fullTimeLeagueId) || string.IsNullOrEmpty(fullTimeTeamId)
             ? ""
             : $"https://fulltime.thefa.com/displayTeam.html?divisionseason={fullTimeLeagueId}&teamID={fullTimeTeamId}";
+
+    /// <summary>
+    /// The team's Junior Premier League schedule page. The JPL publishes on GotSport, where the competition id is the
+    /// "event" (it changes with each competition or season) and the team id is the team's id within it.
+    /// </summary>
+    public static string JplScheduleURL(string? jplCompetitionId, string? jplTeamId) =>
+        IsOnJpl(jplCompetitionId, jplTeamId)
+            ? $"https://system.gotsport.com/org_event/events/{jplCompetitionId!.Trim()}/schedules?team={jplTeamId!.Trim()}"
+            : "";
 }

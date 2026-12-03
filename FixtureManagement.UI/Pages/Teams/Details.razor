@@ -27,7 +27,9 @@
             <dt class="col-sm-2">Age Group</dt>
             <dd class="col-sm-4">@team.GroupDescription</dd>
             <dt class="col-sm-2">League</dt>
-            @if (team.FixtureURL.Length > 0) {
+            @if (team.IsOnJpl) {
+                <dd class="col-sm-4"><a href="@team.JplScheduleURL">@team.LeagueName</a></dd>
+            } else if (team.FixtureURL.Length > 0) {
                 <dd class="col-sm-4"><a href="@team.FixtureURL">@team.LeagueName</a></dd>
             } else {
                 <dd class="col-sm-4">@team.LeagueName</dd>

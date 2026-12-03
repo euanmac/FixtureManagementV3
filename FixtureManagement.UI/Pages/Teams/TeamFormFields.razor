@@ -54,6 +54,16 @@
     <label for="fulltimeleagueid" class="form-label">FullTime League Id</label>
     <ValidationMessage For="() => Team.FullTimeLeagueId" class="text-danger" />
 </div>
+<div class="mb-3 form-floating">
+    <InputText id="jplteamid" @bind-Value="Team.JplTeamId" class="form-control" />
+    <label for="jplteamid" class="form-label">JPL Team Id</label>
+    <ValidationMessage For="() => Team.JplTeamId" class="text-danger" />
+</div>
+<div class="mb-3 form-floating">
+    <InputText id="jplcompetitionid" @bind-Value="Team.JplCompetitionId" class="form-control" />
+    <label for="jplcompetitionid" class="form-label">JPL Competition Id</label>
+    <ValidationMessage For="() => Team.JplCompetitionId" class="text-danger" />
+</div>
 <div class="mb-3 form-check">
     <InputCheckbox id="refrequired" @bind-Value="Team.RefRequired" class="form-check-input" />
     <label for="refrequired" class="form-check-label">Club Ref Required</label>

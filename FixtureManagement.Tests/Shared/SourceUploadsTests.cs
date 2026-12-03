@@ -52,4 +52,17 @@ public class SourceUploadsTests
     {
         Assert.Equal("FullTime:OxGirls", SourceUploads.Part("FullTime", "OxGirls"));
     }
+
+    [Theory]
+    [InlineData("FullTime", "FullTime", true)]
+    [InlineData("FullTime", "FullTime:OxGirls", true)]
+    [InlineData("FullTime", "JPL:JPL", true)]            // the league review takes the JPL's uploads too
+    [InlineData("FullTime", "FullTimeX", false)]
+    [InlineData("FullTime", "Csv", false)]
+    [InlineData("Csv", "Csv:1", true)]
+    [InlineData("Csv", "JPL:JPL", false)]
+    public void IsPartOf_says_which_uploads_a_source_combines(string source, string uploadSource, bool expected)
+    {
+        Assert.Equal(expected, SourceUploads.IsPartOf(source, uploadSource));
+    }
 }

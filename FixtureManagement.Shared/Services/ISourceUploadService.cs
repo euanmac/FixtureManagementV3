@@ -13,7 +13,8 @@ public interface ISourceUploadService
 
     /// <summary>
     /// The latest uploads of a source and its parts ("FullTime", "FullTime:OxGirls", …) combined into one: each team's
-    /// fixtures from the most recent upload that covers it (see SourceUploads.Combine). Null if there are none.
+    /// fixtures from the most recent upload that covers it (see SourceUploads.Combine). "FullTime" also takes the JPL
+    /// uploads (SourceUploads.CombinedSources). Null if there are none.
     /// </summary>
     Task<SourceUploadDto?> GetCombinedUploadAsync(string source, CancellationToken cancellationToken = default);
 }

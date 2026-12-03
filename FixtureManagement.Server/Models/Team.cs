@@ -20,6 +20,12 @@ namespace FixtureManagement.Server.Models
         public String? FullTimeTeamId { get; set; } = "";
         [Display(Name = "FullTime League Id")]
         public String? FullTimeLeagueId { get; set; } = "";
+        /// <summary>The team's id in its JPL competition (GotSport's "team"), or null. Column added by SchemaUpgrade.</summary>
+        [Display(Name = "JPL Team Id")]
+        public string? JplTeamId { get; set; }
+        /// <summary>The team's JPL competition (GotSport's "event"), or null. Column added by SchemaUpgrade.</summary>
+        [Display(Name = "JPL Competition Id")]
+        public string? JplCompetitionId { get; set; }
         [Display(Name = "Club Ref Required")]
         public bool RefRequired { get; set; }
 

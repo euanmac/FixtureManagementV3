@@ -73,6 +73,8 @@ public class EfTeamService(IDbContextFactory<AppDBContext> dbFactory) : ITeamSer
         target.Division = source.Division;
         target.FullTimeTeamId = source.FullTimeTeamId;
         target.FullTimeLeagueId = source.FullTimeLeagueId;
+        target.JplTeamId = string.IsNullOrWhiteSpace(source.JplTeamId) ? null : source.JplTeamId.Trim();
+        target.JplCompetitionId = string.IsNullOrWhiteSpace(source.JplCompetitionId) ? null : source.JplCompetitionId.Trim();
         target.RefRequired = source.RefRequired;
     }
 
@@ -86,6 +88,8 @@ public class EfTeamService(IDbContextFactory<AppDBContext> dbFactory) : ITeamSer
         Division = team.Division,
         FullTimeTeamId = team.FullTimeTeamId,
         FullTimeLeagueId = team.FullTimeLeagueId,
+        JplTeamId = team.JplTeamId,
+        JplCompetitionId = team.JplCompetitionId,
         RefRequired = team.RefRequired,
         Contacts = team.Contacts
             .OrderBy(c => c.ContactType)

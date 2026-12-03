@@ -156,4 +156,20 @@ public sealed class SchemaUpgradeTests : IDisposable
         while (reader.Read()) rows.Add(reader.GetString(0));
         return rows;
     }
+
+    [Fact]
+    public void An_existing_Team_table_gets_the_JPL_columns_as_EF_would_create_them()
+    {
+        using var upgraded = OldStyleDb();
+        upgraded.Database.ExecuteSqlRaw("""ALTER TABLE "Team" DROP COLUMN "JplTeamId" """);
+        upgraded.Database.ExecuteSqlRaw("""ALTER TABLE "Team" DROP COLUMN "JplCompetitionId" """);
+        using var fresh = InMemoryDb();
+        fresh.Database.EnsureCreated();
+
+        Assert.True(SchemaUpgrade.Apply(upgraded));
+        Assert.True(SchemaUpgrade.Apply(upgraded));         // a second run doesn't add them again
+
+        // Same columns, types and keys; added columns go at the end of the table, so the order isn't compared.
+        Assert.Equal(Describe(fresh, "Team").Order(), Describe(upgraded, "Team").Order());
+    }
 }

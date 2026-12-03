@@ -44,6 +44,8 @@ public sealed class EfTeamServiceTests : IDisposable
         edit.League = League.BucksGirls;
         edit.FullTimeTeamId = "456";
         edit.FullTimeLeagueId = "123";
+        edit.JplTeamId = " 4481576 ";
+        edit.JplCompetitionId = "59434";
         edit.RefRequired = true;
 
         var created = await _service.CreateTeamAsync(edit);
@@ -58,6 +60,7 @@ public sealed class EfTeamServiceTests : IDisposable
         Assert.Equal(Division.Two, loaded.Division);
         Assert.Equal("456", loaded.FullTimeTeamId);
         Assert.Equal("123", loaded.FullTimeLeagueId);
+        Assert.Equal(("4481576", "59434"), (loaded.JplTeamId, loaded.JplCompetitionId));     // trimmed
         Assert.True(loaded.RefRequired);
         Assert.Empty(loaded.Contacts);
     }

@@ -58,9 +58,13 @@ public class EfSourceUploadService(IDbContextFactory<AppDBContext> dbFactory, Ti
     public async Task<SourceUploadDto?> GetCombinedUploadAsync(string source, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var prefix = source + ":";
+        // Which uploads belong is decided in C# (SourceUploads.IsPartOf); there are only a handful of uploads.
+        var ids = (await db.SourceUpload.AsNoTracking().Select(u => new { u.Id, u.Source }).ToListAsync(cancellationToken))
+            .Where(u => SourceUploads.IsPartOf(source, u.Source))
+            .Select(u => u.Id)
+            .ToList();
         var entities = await db.SourceUpload.AsNoTracking().Include(u => u.Fixtures)
-            .Where(u => u.Source == source || u.Source.StartsWith(prefix))
+            .Where(u => ids.Contains(u.Id))
             .ToListAsync(cancellationToken);
         return SourceUploads.Combine(source, entities.Select(ToDto).ToList());
     }

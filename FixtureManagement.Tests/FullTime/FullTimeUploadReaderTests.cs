@@ -7,6 +7,7 @@ public class FullTimeUploadReaderTests
     private static readonly TeamDto Black = new() { Id = Guid.NewGuid(), Name = "Thame United Black", AgeGroup = AgeGroup.U10, FullTimeLeagueId = "111", FullTimeTeamId = "222" };
     private static readonly TeamDto Red = new() { Id = Guid.NewGuid(), Name = "Thame United Red", AgeGroup = AgeGroup.U10, FullTimeLeagueId = "111", FullTimeTeamId = "333" };
     private static readonly TeamDto Minis = new() { Id = Guid.NewGuid(), Name = "Thame United Minis", AgeGroup = AgeGroup.U7 };
+    private const string Club = "Thame United";
 
     internal const string TeamPage = """
         <html><body><div class="fixtures-table"><table><tbody>
@@ -22,7 +23,7 @@ public class FullTimeUploadReaderTests
     [Fact]
     public void Reads_each_team_page_and_covers_the_team()
     {
-        var result = FullTimeUploadReader.Read([Page(Black, TeamPage)], [Black, Red]);
+        var result = FullTimeUploadReader.Read([Page(Black, TeamPage)], [Black, Red], Club);
 
         Assert.Equal([Black.Id], result.TeamIds);
         Assert.Equal(2, result.Fixtures.Count);
@@ -33,7 +34,7 @@ public class FullTimeUploadReaderTests
     [Fact]
     public void A_blocked_page_fails_instead_of_looking_like_a_team_with_no_fixtures()
     {
-        var result = FullTimeUploadReader.Read([Page(Black, TeamPage), Page(Red, BlockedPage)], [Black, Red]);
+        var result = FullTimeUploadReader.Read([Page(Black, TeamPage), Page(Red, BlockedPage)], [Black, Red], Club);
 
         Assert.Equal([Black.Id], result.TeamIds);          // Red isn't covered, so its app fixtures won't look deleted
         var failed = Assert.Single(result.Failed);
@@ -47,7 +48,7 @@ public class FullTimeUploadReaderTests
         var stranger = new TeamDto { Id = Guid.NewGuid() };
 
         var result = FullTimeUploadReader.Read(
-            [Page(stranger, TeamPage), Page(Minis, TeamPage), Page(Black, TeamPage), Page(Black, TeamPage)], [Black, Minis]);
+            [Page(stranger, TeamPage), Page(Minis, TeamPage), Page(Black, TeamPage), Page(Black, TeamPage)], [Black, Minis], Club);
 
         Assert.Equal([Black.Id], result.TeamIds);
         Assert.Equal(2, result.Fixtures.Count);            // the second copy isn't read again
@@ -67,7 +68,7 @@ public class FullTimeUploadReaderTests
             </tbody></table></div>
             """;
 
-        var result = FullTimeUploadReader.Read([Page(vets, page)], [vets]);
+        var result = FullTimeUploadReader.Read([Page(vets, page)], [vets], Club);
 
         var code = Assert.Single(result.UnknownTypeCodes);
         Assert.Equal((League.OxOver50, "ZZ9", 2), (code.League, code.Code, code.Count));
@@ -80,9 +81,32 @@ public class FullTimeUploadReaderTests
     {
         const string odd = """<div class="fixtures-table"><table><tbody><tr><td>L</td><td>soon</td></tr></tbody></table></div>""";
 
-        var result = FullTimeUploadReader.Read([Page(Black, odd)], [Black]);
+        var result = FullTimeUploadReader.Read([Page(Black, odd)], [Black], Club);
 
         Assert.Empty(result.TeamIds);
         Assert.Contains("Couldn't read the FullTime page", Assert.Single(result.Failed).Error);
+    }
+
+    [Fact]
+    public void A_JPL_team_is_read_from_its_JPL_schedule_page()
+    {
+        var u10 = JplScheduleParserTests.U10;
+
+        var result = FullTimeUploadReader.Read([Page(u10, JplScheduleParserTests.Page)], [u10, Black], Club);
+
+        Assert.Equal([u10.Id], result.TeamIds);
+        Assert.Equal(5, result.Fixtures.Count);
+        Assert.Empty(result.UnknownTypeCodes);
+    }
+
+    [Fact]
+    public void A_JPL_page_that_is_GotSports_verify_check_fails_and_the_team_is_not_covered()
+    {
+        var u10 = JplScheduleParserTests.U10;
+
+        var result = FullTimeUploadReader.Read([Page(u10, JplScheduleParserTests.VerifyPage)], [u10], Club);
+
+        Assert.Empty(result.TeamIds);
+        Assert.Contains("isn't a JPL schedule page", Assert.Single(result.Failed).Error);
     }
 }

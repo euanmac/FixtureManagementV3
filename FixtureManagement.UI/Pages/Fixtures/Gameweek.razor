@@ -21,14 +21,14 @@
     @if (week.Upload is null)
     {
         <div class="alert alert-info py-2">
-            Nothing has been fetched from FullTime yet, so fixtures aren't compared. Use the Fixture Manager browser
-            extension: open a FullTime page, then click <strong>Send fixtures from FullTime</strong>.
+            Nothing has been fetched from FullTime or the JPL yet, so fixtures aren't compared. Use the Fixture Manager
+            browser extension: open a FullTime page, then click <strong>Send fixtures</strong>.
         </div>
     }
     else
     {
         <p class="text-muted small mb-2">
-            Compared with the FullTime fetch of @week.Upload.UploadedAt.ToLocalTime().ToString("ddd d MMM HH:mm") by @week.Upload.UploadedBy.
+            Compared with the FullTime / JPL fetch of @week.Upload.UploadedAt.ToLocalTime().ToString("ddd d MMM HH:mm") by @week.Upload.UploadedBy.
             @if (isAuthenticated)
             {
                 <a href="fixtures/review">Review all differences</a>
@@ -339,8 +339,12 @@
     private static bool NeedsReview(TeamReconiliationRow row) =>
         row.RecStatus is FixtureRecMatchType.fullTimeDifferent or FixtureRecMatchType.localFixtureUnmatched;
 
-    private static string StatusTitle(TeamReconiliationRow row) =>
-        row.Note.Length > 0 ? $"{row.RecStatus.DisplayName()}: {row.Note}" : row.RecStatus.DisplayName();
+    /// <summary>The status's name says FullTime; for a JPL team it names the JPL.</summary>
+    private static string StatusTitle(TeamReconiliationRow row)
+    {
+        var status = row.RecStatus.DisplayName().Replace("FullTime", row.Team.LeagueSite);
+        return row.Note.Length > 0 ? $"{status}: {row.Note}" : status;
+    }
 
     public async Task FixturesAction()
     {

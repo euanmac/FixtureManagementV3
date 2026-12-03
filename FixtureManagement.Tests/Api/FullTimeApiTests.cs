@@ -114,4 +114,37 @@ public class FullTimeApiTests(TestWebApplicationFactory factory) : IClassFixture
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<TeamDto>())!;
     }
+
+    [Fact]
+    public async Task JPL_teams_are_in_the_plan_and_their_pages_are_saved_as_the_JPL_upload_reviewed_with_FullTime()
+    {
+        var client = await factory.CreateAuthenticatedClientAsync();
+        var response = await client.PostAsJsonAsync("/api/teams", new TeamDto
+        {
+            Name = "JPL Black", AgeGroup = AgeGroup.U10, Gender = Gender.Mixed, League = League.JPL, Division = Division.One,
+            JplCompetitionId = "59434", JplTeamId = "4484555",
+        });
+        response.EnsureSuccessStatusCode();
+        var jpl = (await response.Content.ReadFromJsonAsync<TeamDto>())!;
+
+        var plan = await client.GetFromJsonAsync<FullTimePlanDto>("/api/fulltime/plan");
+        var planned = Assert.Single(plan!.Teams, t => t.TeamId == jpl.Id);
+        Assert.Equal("JPL", planned.Site);
+        Assert.Equal("https://system.gotsport.com/org_event/events/59434/schedules?team=4484555", planned.PageUrl);
+
+        var upload = await client.PostAsJsonAsync("/api/fulltime/upload", new FullTimeUploadRequest
+        {
+            Pages = [new FullTimePageDto { TeamId = jpl.Id, Html = JplScheduleParserTests.Page }],
+        });
+        Assert.Equal(HttpStatusCode.OK, upload.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var uploads = scope.ServiceProvider.GetRequiredService<ISourceUploadService>();
+        var saved = await uploads.GetLatestUploadAsync("JPL:JPL");
+        Assert.NotNull(saved);
+        Assert.Equal("JPL – Junior Premier League", saved.SourceName);
+        Assert.Equal(5, saved.Fixtures.Count);
+        var combined = await uploads.GetCombinedUploadAsync("FullTime");
+        Assert.Contains(jpl.Id, combined!.TeamIds);
+    }
 }

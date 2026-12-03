@@ -1,4 +1,4 @@
-// Fixture Manager – FullTime: the popup. Signs in, starts a send, and shows progress from chrome.storage.session.
+// Fixture Manager – FullTime & JPL: the popup. Signs in, starts a send, and shows progress from chrome.storage.session.
 
 const $ = (id) => document.getElementById(id);
 
@@ -113,7 +113,7 @@ $("sign-in").addEventListener("click", async () => {
   // The extension may only talk to the sites listed in its manifest (host_permissions).
   const allowed = chrome.runtime.getManifest().host_permissions
     .map((p) => new URL(p.replace("/*", "/")).hostname)
-    .filter((h) => h !== "fulltime.thefa.com");
+    .filter((h) => h !== "fulltime.thefa.com" && h !== "system.gotsport.com");
   if (!allowed.includes(url.hostname)) {
     return showError(`This extension only works with: ${allowed.join(", ")}.`);
   }

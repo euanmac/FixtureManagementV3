@@ -16,11 +16,12 @@ public static class GameweekRows
         DateOnly weekStart, DateOnly weekEnd, IReadOnlyList<FixtureDto> weekFixtures, ReconciliationWeekDto week)
     {
         bool InWeek(DateOnly? date) => date is not null && date.Value >= weekStart && date.Value <= weekEnd;
-        var sourceName = string.IsNullOrEmpty(week.Upload?.SourceName) ? "FullTime" : week.Upload.SourceName;
 
         var rows = new Dictionary<TeamDto, List<TeamReconiliationRow>>();
         foreach (var team in teams)
         {
+            // Notes name the site the team's fixtures come from: FullTime, or JPL (Junior Premier League, read from GotSport).
+            var sourceName = team.LeagueSite;
             var list = new List<TeamReconiliationRow>();
             var compared = new HashSet<Guid>();
 
@@ -42,9 +43,9 @@ public static class GameweekRows
             foreach (var fixture in weekFixtures.Where(f => f.TeamId == team.Id && !compared.Contains(f.Id)))
             {
                 var row = FromApp(team, fixture, FixtureRecMatchType.localFixtureOnly);
-                if (team.IsOnFullTime && week.Upload is not null && !teamCovered)
+                if (team.IsOnLeagueSite && week.Upload is not null && !teamCovered)
                     row.Note = $"Not in the last {sourceName} upload";
-                else if (team.IsOnFullTime && teamCovered && week.CoveredFrom is not null && fixture.Date < week.CoveredFrom.Value)
+                else if (team.IsOnLeagueSite && teamCovered && week.CoveredFrom is not null && fixture.Date < week.CoveredFrom.Value)
                     row.Note = $"Not compared – before the {sourceName} fetch of {week.CoveredFrom.Value:dd/MM}";
                 list.Add(row);
             }

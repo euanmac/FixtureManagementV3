@@ -23,6 +23,14 @@ public class TeamDto
     public string? FullTimeTeamId { get; set; } = "";
     [Display(Name = "FullTime League Id")]
     public string? FullTimeLeagueId { get; set; } = "";
+    /// <summary>The team's id in its Junior Premier League competition (GotSport's "team"), if it plays in the JPL.</summary>
+    [Display(Name = "JPL Team Id")]
+    [RegularExpression(@"^\s*\d*\s*$", ErrorMessage = "The JPL Team Id is a number, e.g. 4481576.")]
+    public string? JplTeamId { get; set; }
+    /// <summary>The JPL competition the team is in (GotSport's "event"); changes with each competition or season.</summary>
+    [Display(Name = "JPL Competition Id")]
+    [RegularExpression(@"^\s*\d*\s*$", ErrorMessage = "The JPL Competition Id is a number, e.g. 59434.")]
+    public string? JplCompetitionId { get; set; }
     [Display(Name = "Club Ref Required")]
     public bool RefRequired { get; set; }
 
@@ -39,6 +47,12 @@ public class TeamDto
     public DayOfWeek MatchDay => TeamRules.MatchDay(League);
     public string FixtureURL => TeamRules.FixtureURL(FullTimeLeagueId, FullTimeTeamId);
     public bool IsOnFullTime => TeamRules.IsOnFullTime(FullTimeLeagueId, FullTimeTeamId);
+    public bool IsOnJpl => TeamRules.IsOnJpl(JplCompetitionId, JplTeamId);
+    public string JplScheduleURL => TeamRules.JplScheduleURL(JplCompetitionId, JplTeamId);
+    /// <summary>On FullTime or the JPL schedule: its fixtures can be fetched and compared.</summary>
+    public bool IsOnLeagueSite => IsOnJpl || IsOnFullTime;
+    /// <summary>Where the team's fixtures come from, for messages: "JPL" or "FullTime".</summary>
+    public string LeagueSite => TeamRules.LeagueSite(JplCompetitionId, JplTeamId);
 }
 
 /// <summary>

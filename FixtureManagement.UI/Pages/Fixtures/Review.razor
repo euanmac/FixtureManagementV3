@@ -25,14 +25,14 @@ else
     @if (week?.Upload is null)
     {
         <div class="alert alert-info py-2">
-            Nothing has been fetched from FullTime yet, so fixtures aren't compared. Use the Fixture Manager browser
-            extension: open a FullTime page, then click <strong>Send fixtures from FullTime</strong>.
+            Nothing has been fetched from FullTime or the JPL yet, so fixtures aren't compared. Use the Fixture Manager
+            browser extension: open a FullTime page, then click <strong>Send fixtures</strong>.
         </div>
     }
     else
     {
         <p class="text-muted small mb-2">
-            Fixtures from @today.ToString("d MMM yyyy") compared with the latest FullTime fetch
+            Fixtures from @today.ToString("d MMM yyyy") compared with the latest FullTime / JPL fetch
             (@week.Upload.UploadedAt.ToLocalTime().ToString("ddd d MMM HH:mm") by @week.Upload.UploadedBy).
         </p>
     }
@@ -82,7 +82,7 @@ else
                     {
                         <span class="badge text-bg-warning">@issues to resolve</span>
                     }
-                    else if (!team.IsOnFullTime)
+                    else if (!team.IsOnLeagueSite)
                     {
                         <span class="badge text-bg-secondary">Not on FullTime</span>
                     }
@@ -90,9 +90,9 @@ else
                     {
                         <span class="badge text-bg-secondary">@accepted accepted</span>
                     }
-                    @if (team.IsOnFullTime && week?.Upload is not null && !week.CoveredTeamIds.Contains(team.Id))
+                    @if (team.IsOnLeagueSite && week?.Upload is not null && !week.CoveredTeamIds.Contains(team.Id))
                     {
-                        <span class="badge text-bg-info">Not fetched from FullTime</span>
+                        <span class="badge text-bg-info">Not fetched from @team.LeagueSite</span>
                     }
                     else if (teamRows.Count > 0 && teamRows.All(r => r.RecStatus == FixtureRecMatchType.fullTimematched))
                     {
@@ -251,10 +251,10 @@ else
     {
         var (icon, title) = (row.Difference, side) switch
         {
-            (DifferenceKind.OnlyInSource, Resolution.UseSource) => (Icon.IconType.CloudDownload, "Add this FullTime fixture to Fixture Manager"),
+            (DifferenceKind.OnlyInSource, Resolution.UseSource) => (Icon.IconType.CloudDownload, $"Add this {team.LeagueSite} fixture to Fixture Manager"),
             (DifferenceKind.OnlyInSource, _) => (Icon.IconType.Warning, "Don't add it (remembered)"),
-            (DifferenceKind.OnlyInApp, Resolution.UseSource) => (Icon.IconType.Delete, "Delete it – it isn't on FullTime"),
-            (_, Resolution.UseSource) => (Icon.IconType.CloudDownload, "Use FullTime's details"),
+            (DifferenceKind.OnlyInApp, Resolution.UseSource) => (Icon.IconType.Delete, $"Delete it – it isn't on {team.LeagueSite}"),
+            (_, Resolution.UseSource) => (Icon.IconType.CloudDownload, $"Use {team.LeagueSite}'s details"),
             _ => (Icon.IconType.Warning, "Keep Fixture Manager's version (remembered)"),
         };
         var value = $"{team.Id}|{row.ItemId}|{side}";
@@ -275,12 +275,12 @@ else
 
     private static string StatusText(TeamReconiliationRow row) => row.RecStatus switch
     {
-        FixtureRecMatchType.fullTimematched => "Matches FullTime",
+        FixtureRecMatchType.fullTimematched => $"Matches {row.Team.LeagueSite}",
         FixtureRecMatchType.fullTimeUnmatched => "Missing from Fixture Manager",
-        FixtureRecMatchType.localFixtureUnmatched => "Not on FullTime",
-        FixtureRecMatchType.fullTimeDifferent => "Differs from FullTime",
+        FixtureRecMatchType.localFixtureUnmatched => $"Not on {row.Team.LeagueSite}",
+        FixtureRecMatchType.fullTimeDifferent => $"Differs from {row.Team.LeagueSite}",
         FixtureRecMatchType.fullTimeAccepted => "Accepted",
-        FixtureRecMatchType.localFixtureOnly => row.Team.IsOnFullTime ? "Fixture Manager only" : "Team not on FullTime",
+        FixtureRecMatchType.localFixtureOnly => row.Team.IsOnLeagueSite ? "Fixture Manager only" : "Team not on FullTime",
         _ => row.RecStatus.DisplayName(),
     };
 
@@ -298,7 +298,7 @@ else
 
     private static bool Matches(HashSet<string> filter, string value) => filter.Count == 0 || filter.Contains(value);
 
-    private static string FullTimeValue(TeamDto team) => team.IsOnFullTime ? "on" : "off";
+    private static string FullTimeValue(TeamDto team) => team.IsOnLeagueSite ? "on" : "off";
 
     private IEnumerable<TeamDto> TeamsExcept(params string[] ignore) =>
         teams.Where(t =>
@@ -342,7 +342,7 @@ else
     }
 
     private IReadOnlyList<FilterOption> FullTimeFilterOptions() =>
-        Options("ft", filterFullTime, [("on", "On FullTime"), ("off", "Not on FullTime")], FullTimeValue, narrowsTeams: true);
+        Options("ft", filterFullTime, [("on", "On FullTime / JPL"), ("off", "On neither")], FullTimeValue, narrowsTeams: true);
 
     private IReadOnlyList<FilterOption> LeagueFilterOptions() =>
         Options("league", filterLeague,

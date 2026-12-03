@@ -47,4 +47,26 @@ public class FullTimePlanTests
         Assert.Equal(("512857575", "555"), (team.DivisionSeasonId, team.FullTimeTeamId));
         Assert.EndsWith("divisionseason=512857575&teamID=555", team.PageUrl);
     }
+
+    [Fact]
+    public void A_JPL_team_is_listed_with_its_JPL_schedule_page()
+    {
+        var jpl = Team("JPL", League.JPL);
+        jpl.JplCompetitionId = "59434";
+        jpl.JplTeamId = "4481576";
+        jpl.FullTimeTeamId = "535326648";                   // a stray FullTime id: the JPL schedule is used
+
+        var team = Assert.Single(FullTimePlan.Build([jpl], "Thame United").Teams);
+
+        Assert.Equal((jpl.Id, "JPL", "Junior Premier League"), (team.TeamId, team.Site, team.LeagueName));
+        Assert.Equal("https://system.gotsport.com/org_event/events/59434/schedules?team=4481576", team.PageUrl);
+        Assert.Equal(("", ""), (team.DivisionSeasonId, team.FullTimeTeamId));
+    }
+
+    [Fact]
+    public void FullTime_teams_are_marked_as_FullTime()
+    {
+        var team = Assert.Single(FullTimePlan.Build([Team("Lions", League.OxGirls, "1", "2")], "Thame United").Teams);
+        Assert.Equal("FullTime", team.Site);
+    }
 }

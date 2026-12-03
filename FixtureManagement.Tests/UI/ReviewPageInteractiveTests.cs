@@ -130,7 +130,7 @@ public class ReviewPageInteractiveTests : InteractivePageTestBase
 
         Assert.Equal([minis.DisplayName], page.FindAll(".team-name").Select(n => n.TextContent));
         var ftRow = page.FindAll(".filter-label").Single(l => l.TextContent == "FullTime").ParentElement!;
-        Assert.Equal(["On FullTime 2", "Not on FullTime 1"],
+        Assert.Equal(["On FullTime / JPL 2", "On neither 1"],
             ftRow.QuerySelectorAll("a").Select(a => System.Text.RegularExpressions.Regex.Replace(a.TextContent, @"\s+", " ").Trim()));
     }
 

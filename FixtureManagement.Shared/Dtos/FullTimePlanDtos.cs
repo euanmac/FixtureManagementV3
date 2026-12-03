@@ -3,8 +3,9 @@ using FixtureManagement.Shared.Models;
 namespace FixtureManagement.Shared.Dtos;
 
 /// <summary>
-/// What to fetch from FullTime for the club: returned by GET /api/fulltime/plan (used by the browser extension).
-/// One FullTime team page per team. Only teams with both FullTime ids are included; the rest aren't on FullTime.
+/// What to fetch for the club: returned by GET /api/fulltime/plan (used by the browser extension). One page per
+/// team: its JPL schedule (on GotSport) if it has both JPL ids, otherwise its FullTime team page if it has both FullTime ids.
+/// Teams on neither aren't included.
 /// </summary>
 public record FullTimePlanDto
 {
@@ -23,6 +24,8 @@ public record FullTimePlanTeamDto
     public string DivisionSeasonId { get; init; } = "";
     /// <summary>The team's id on FullTime.</summary>
     public string FullTimeTeamId { get; init; } = "";
-    /// <summary>The team's FullTime page, to fetch and send back as it is.</summary>
+    /// <summary>Where the page is: "FullTime" or "JPL" (then the two FullTime ids are empty).</summary>
+    public string Site { get; init; } = "";
+    /// <summary>The team's page on that site, to fetch and send back as it is.</summary>
     public string PageUrl { get; init; } = "";
 }
