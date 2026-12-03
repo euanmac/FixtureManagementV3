@@ -10,7 +10,7 @@ public class ReviewPageInteractiveTests : InteractivePageTestBase
 {
     private static readonly DateOnly Sat = DateOnly.FromDateTime(DateTime.Today).AddDays(7);
     private readonly TeamDto lions = new() { Id = Guid.NewGuid(), Name = "Lions", AgeGroup = AgeGroup.U13, League = League.WycAndSouthBucksMinor, FullTimeLeagueId = "1", FullTimeTeamId = "2" };
-    private readonly TeamDto tigers = new() { Id = Guid.NewGuid(), Name = "Tigers", AgeGroup = AgeGroup.U14, League = League.WycAndSouthBucksMinor, FullTimeLeagueId = "1", FullTimeTeamId = "3" };
+    private readonly TeamDto tigers = new() { Id = Guid.NewGuid(), Name = "Tigers", AgeGroup = AgeGroup.U14, League = League.WycAndSouthBucksMinor, JplCompetitionId = "1", JplTeamId = "3" };
     private readonly TeamDto minis = new() { Id = Guid.NewGuid(), Name = "Minis", AgeGroup = AgeGroup.U7, League = League.SouthBucksMini };
     private readonly FixtureDto lionsLeague;
     private readonly FixtureDto lionsDropped;
@@ -109,28 +109,34 @@ public class ReviewPageInteractiveTests : InteractivePageTestBase
     }
 
     [Fact]
-    public void By_default_only_teams_on_FullTime_are_shown_and_the_filter_can_be_cleared()
+    public void By_default_teams_on_FullTime_or_the_JPL_are_shown_and_the_filter_can_be_cleared()
     {
         var page = Render<Review>();
 
         Assert.Equal([lions.DisplayName, tigers.DisplayName], page.FindAll(".team-name").Select(n => n.TextContent).Order());
-        var ftRow = page.FindAll(".filter-label").Single(l => l.TextContent == "FullTime").ParentElement!;
-        var on = ftRow.QuerySelectorAll("a").Single(a => a.TextContent.Contains("On FullTime") && !a.TextContent.Contains("Not"));
-        Assert.Equal("true", on.GetAttribute("aria-current"));
-        Assert.Contains("ft=all", on.GetAttribute("href"));
+        var ftRow = page.FindAll(".filter-label").Single(l => l.TextContent == "Source").ParentElement!;
+        // Both sites are on by default; clicking one leaves the other.
+        var onft = ftRow.QuerySelectorAll("a").Single(a => a.TextContent.Contains("On FullTime"));
+        Assert.Equal("true", onft.GetAttribute("aria-current"));
+        Assert.Contains("ft=onjpl", onft.GetAttribute("href"));
+
+        var jpl = ftRow.QuerySelectorAll("a").Single(a => a.TextContent.Contains("On JPL"));
+        Assert.Equal("true", jpl.GetAttribute("aria-current"));
+        Assert.Contains("ft=onft", jpl.GetAttribute("href"));
+
         Assert.Contains(page.FindAll("a"), a => a.TextContent == "Show all" && a.GetAttribute("href") == "fixtures/review?ft=all");
     }
 
     [Fact]
-    public void The_FullTime_filter_shows_only_teams_on_or_off_FullTime()
+    public void The_Source_filter_has_a_button_per_site_and_one_for_neither()
     {
         GoTo("fixtures/review?ft=off");
 
         var page = Render<Review>();
 
         Assert.Equal([minis.DisplayName], page.FindAll(".team-name").Select(n => n.TextContent));
-        var ftRow = page.FindAll(".filter-label").Single(l => l.TextContent == "FullTime").ParentElement!;
-        Assert.Equal(["On FullTime / JPL 2", "On neither 1"],
+        var ftRow = page.FindAll(".filter-label").Single(l => l.TextContent == "Source").ParentElement!;
+        Assert.Equal(["On FullTime 1", "On JPL 1", "On neither 1"],
             ftRow.QuerySelectorAll("a").Select(a => System.Text.RegularExpressions.Regex.Replace(a.TextContent, @"\s+", " ").Trim()));
     }
 
@@ -160,7 +166,7 @@ public class ReviewPageInteractiveTests : InteractivePageTestBase
     }
 
     [Fact]
-    public void A_FullTime_team_missing_from_the_upload_says_not_fetched_rather_than_all_match()
+    public void A_JPL_team_missing_from_the_upload_says_not_fetched_rather_than_all_match()
     {
         Reconciliation.GetWeekAsync("FullTime", Arg.Any<DateOnly>(), DateOnly.MaxValue, Arg.Any<CancellationToken>()).Returns(new ReconciliationWeekDto
         {
@@ -174,7 +180,7 @@ public class ReviewPageInteractiveTests : InteractivePageTestBase
         var page = Render<Review>();
 
         var tigersHeader = Section(page, tigers).QuerySelector("summary")!.TextContent;
-        Assert.Contains("Not fetched from FullTime", tigersHeader);
+        Assert.Contains("Not fetched from JPL", tigersHeader);
         Assert.DoesNotContain("All match", tigersHeader);
         Assert.Contains("All match", Section(page, lions).QuerySelector("summary")!.TextContent);
     }

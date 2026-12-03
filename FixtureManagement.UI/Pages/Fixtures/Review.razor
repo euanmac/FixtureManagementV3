@@ -52,7 +52,7 @@ else
 
     @* Filters: toggle buttons that put the choice in the address, as on Review FullTime. *@
     <div class="mb-2">
-        <FilterRow Label="FullTime" Options="FullTimeFilterOptions()" />
+        <FilterRow Label="Source" Options="SourceFilterOptions()" />
         <FilterRow Label="League" Options="LeagueFilterOptions()" />
         <FilterRow Label="Age group" Options="AgeFilterOptions()" />
         @if (filterLeague.Count > 0 || filterAge.Count > 0 || filterTeam.Count > 0)
@@ -181,19 +181,19 @@ else
     public string? RowAction { get; set; }
     private string? clickedAction;
 
-    // Filters, from the address; each can be given several times. None = no filter on that row, except FullTime:
-    // with no "ft" it shows teams on FullTime only, and "ft=all" turns that off.
-    [SupplyParameterFromQuery(Name = "ft")] public string[]? FullTime { get; set; }
+    // Filters, from the address; each can be given several times. None = no filter on that row, except Source:
+    // with no "ft" it shows teams on FullTime or the JPL, and "ft=all" turns that off.
+    [SupplyParameterFromQuery(Name = "ft")] public string[]? Sources { get; set; }
     [SupplyParameterFromQuery(Name = "league")] public string[]? League { get; set; }
     [SupplyParameterFromQuery(Name = "age")] public string[]? Age { get; set; }
     [SupplyParameterFromQuery(Name = "team")] public string[]? Team { get; set; }
 
-    private HashSet<string> filterFullTime = [], filterLeague = [], filterAge = [], filterTeam = [];
+    private HashSet<string> filterSource = [], filterLeague = [], filterAge = [], filterTeam = [];
 
     protected override void OnParametersSet()
     {
         static HashSet<string> Set(string[]? values) => (values ?? []).Where(v => !string.IsNullOrEmpty(v)).ToHashSet();
-        filterFullTime = FullTime is null || FullTime.Length == 0 ? [FullTimeDefault] : Set(FullTime.Where(v => v != FullTimeAll).ToArray());
+        filterSource = Sources is null || Sources.Length == 0 ? ["onft", "onjpl"] : Set(Sources.Where(v => v != SourceAll).ToArray());
         filterLeague = Set(League);
         filterAge = Set(Age);
         filterTeam = Set(Team);
@@ -292,24 +292,24 @@ else
 
     // ---------- filters (by team) ----------
 
-    private const string FullTimeDefault = "on", FullTimeAll = "all";
+    private const string SourceAll = "all";
 
-    private bool IsFiltered => filterFullTime.Count + filterLeague.Count + filterAge.Count + filterTeam.Count > 0;
+    private bool IsFiltered => filterSource.Count + filterLeague.Count + filterAge.Count + filterTeam.Count > 0;
 
     private static bool Matches(HashSet<string> filter, string value) => filter.Count == 0 || filter.Contains(value);
 
-    private static string FullTimeValue(TeamDto team) => team.IsOnLeagueSite ? "on" : "off";
+    private static string SourceValue(TeamDto team) => team.IsOnJpl ? "onjpl" : team.IsOnFullTime ? "onft" : "off";
 
     private IEnumerable<TeamDto> TeamsExcept(params string[] ignore) =>
         teams.Where(t =>
-            (ignore.Contains("ft") || Matches(filterFullTime, FullTimeValue(t)))
+            (ignore.Contains("ft") || Matches(filterSource, SourceValue(t)))
             && (ignore.Contains("league") || Matches(filterLeague, t.League.ToString()))
             && (ignore.Contains("age") || Matches(filterAge, t.AgeGroup.ToString()))
             && (ignore.Contains("team") || Matches(filterTeam, t.Id.ToString())));
 
     private IEnumerable<TeamDto> VisibleTeams => TeamsExcept();
 
-    /// <summary>A row of toggle buttons with team counts; changing FullTime / league / age drops teams that no longer fit.</summary>
+    /// <summary>A row of toggle buttons with team counts; changing source / league / age drops teams that no longer fit.</summary>
     private IReadOnlyList<FilterOption> Options(string key, HashSet<string> selected, IEnumerable<(string Value, string Label)> values,
         Func<TeamDto, string> valueOf, bool narrowsTeams = false)
     {
@@ -317,15 +317,15 @@ else
         string Url(string value)
         {
             var toggled = selected.Contains(value) ? selected.Where(v => v != value).ToArray() : [.. selected, value];
-            // No "ft" means the default (on FullTime), so clearing that row needs "ft=all".
-            var changes = new Dictionary<string, object?> { [key] = toggled.Length > 0 ? toggled : key == "ft" ? new[] { FullTimeAll } : null };
+            // No "ft" means the default (on FullTime or JPL), so clearing that row needs "ft=all".
+            var changes = new Dictionary<string, object?> { [key] = toggled.Length > 0 ? toggled : key == "ft" ? new[] { SourceAll } : null };
             if (narrowsTeams)
             {
-                var ft = key == "ft" ? toggled.ToHashSet() : filterFullTime;
+                var sources = key == "ft" ? toggled.ToHashSet() : filterSource;
                 var leagues = key == "league" ? toggled.ToHashSet() : filterLeague;
                 var ages = key == "age" ? toggled.ToHashSet() : filterAge;
                 var kept = leagues.Count == 0 && ages.Count == 0 ? [] : teams
-                    .Where(t => filterTeam.Contains(t.Id.ToString()) && Matches(ft, FullTimeValue(t))
+                    .Where(t => filterTeam.Contains(t.Id.ToString()) && Matches(sources, SourceValue(t))
                                 && Matches(leagues, t.League.ToString()) && Matches(ages, t.AgeGroup.ToString()))
                     .Select(t => t.Id.ToString()).ToArray();
                 changes["team"] = kept.Length == 0 ? null : kept;
@@ -341,8 +341,8 @@ else
         return options;
     }
 
-    private IReadOnlyList<FilterOption> FullTimeFilterOptions() =>
-        Options("ft", filterFullTime, [("on", "On FullTime / JPL"), ("off", "On neither")], FullTimeValue, narrowsTeams: true);
+    private IReadOnlyList<FilterOption> SourceFilterOptions() =>
+        Options("ft", filterSource, [("onft", "On FullTime"), ("onjpl", "On JPL"), ("off", "On neither")], SourceValue, narrowsTeams: true);
 
     private IReadOnlyList<FilterOption> LeagueFilterOptions() =>
         Options("league", filterLeague,
