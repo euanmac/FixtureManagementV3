@@ -29,6 +29,14 @@ namespace FixtureManagement.Server.Models
         [Display(Name = "Club Ref Required")]
         public bool RefRequired { get; set; }
 
+        // Pitch allocation overrides (Settings → Pitch allocation); null = the league's / age group's. Columns added by SchemaUpgrade.
+        /// <summary>Always this pitch (no fallback).</summary>
+        public Guid? AllocationPitchId { get; set; }
+        public TimeOnly? AllocationKickOff { get; set; }
+        public TeamSize? AllocationFormatSize { get; set; }
+        public int? AllocationFormatGames { get; set; }
+        public bool? AutoAllocate { get; set; }
+
         public void RollAgeGroup()
         {
             AgeGroup++;

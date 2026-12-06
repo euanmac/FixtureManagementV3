@@ -6,7 +6,7 @@ namespace FixtureManagement.Server.Data;
 /// Adds tables and columns introduced after the original schema to an existing database, at start-up. There are no EF
 /// migrations for the app's tables, so this is how production, the test sites and local copies get them.
 ///
-/// Only adds tables, indexes and nullable columns (never changes or drops anything), and only to a database that already has the
+/// Only adds tables, indexes and columns (nullable, or with a default; never changes or drops anything), and only to a database that already has the
 /// app's tables: a blank database is left to EnsureCreated (the tests), which skips everything if any table exists.
 /// The SQL is EF's own (dotnet ef dbcontext script) with IF NOT EXISTS; SchemaUpgradeTests checks it still
 /// matches the model.
@@ -53,11 +53,49 @@ public static class SchemaUpgrade
         CREATE UNIQUE INDEX IF NOT EXISTS "IX_ReconciliationDecision_Key" ON "ReconciliationDecision" ("Key");
         """;
 
+    private const string AllocationTables = """
+        CREATE TABLE IF NOT EXISTS "AgeGroupAllocationRule" (
+            "AgeGroup" INTEGER NOT NULL CONSTRAINT "PK_AgeGroupAllocationRule" PRIMARY KEY,
+            "PitchIds" TEXT NOT NULL,
+            "DurationMinutes" INTEGER NOT NULL,
+            "FormatSize" INTEGER NULL,
+            "FormatGames" INTEGER NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS "AllocationOptions" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_AllocationOptions" PRIMARY KEY,
+            "DayStart" TEXT NOT NULL,
+            "ChangeoverMinutes" INTEGER NOT NULL,
+            "SunsetMarginMinutes" INTEGER NOT NULL,
+            "Latitude" REAL NOT NULL,
+            "Longitude" REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS "LeagueAllocationRule" (
+            "League" INTEGER NOT NULL CONSTRAINT "PK_LeagueAllocationRule" PRIMARY KEY,
+            "AutoAllocate" INTEGER NOT NULL,
+            "EarliestKickOff" TEXT NULL,
+            "LatestKickOff" TEXT NULL
+        );
+        """;
+
     /// <summary>Columns added to existing tables: (table, column, EF's column definition). Added when missing.</summary>
     private static readonly (string Table, string Column, string Definition)[] NewColumns =
     [
         ("Team", "JplTeamId", "TEXT NULL"),
         ("Team", "JplCompetitionId", "TEXT NULL"),
+        // Pitch allocation. NOT NULL columns need a default for the rows already there (EF itself sets no default).
+        ("Pitch", "CanAllocate", "INTEGER NOT NULL DEFAULT 1"),
+        ("Pitch", "Floodlit", "INTEGER NOT NULL DEFAULT 0"),
+        ("Pitch", "Games5v5", "INTEGER NULL"),
+        ("Pitch", "Games7v7", "INTEGER NULL"),
+        ("Pitch", "Games9v9", "INTEGER NULL"),
+        ("Pitch", "Games11v11", "INTEGER NULL"),
+        ("Team", "AllocationPitchId", "TEXT NULL"),
+        ("Team", "AllocationKickOff", "TEXT NULL"),
+        ("Team", "AllocationFormatSize", "INTEGER NULL"),
+        ("Team", "AllocationFormatGames", "INTEGER NULL"),
+        ("Team", "AutoAllocate", "INTEGER NULL"),
     ];
 
     /// <returns>True if the database had the app's tables (so the upgrade ran), false if it was left alone.</returns>
@@ -69,6 +107,7 @@ public static class SchemaUpgrade
         if (!hasAppTables) return false;
 
         db.Database.ExecuteSqlRaw(ReconciliationTables);
+        db.Database.ExecuteSqlRaw(AllocationTables);
 
         foreach (var (table, column, definition) in NewColumns)
         {

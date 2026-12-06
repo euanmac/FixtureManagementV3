@@ -7,7 +7,8 @@ namespace FixtureManagement.Tests.Server;
 
 public sealed class SchemaUpgradeTests : IDisposable
 {
-    private static readonly string[] NewTables = ["SourceUpload", "UploadedFixture", "ReconciliationDecision"];
+    private static readonly string[] NewTables =
+        ["SourceUpload", "UploadedFixture", "ReconciliationDecision", "AgeGroupAllocationRule", "AllocationOptions", "LeagueAllocationRule"];
 
     private readonly List<SqliteConnection> _connections = [];
 
@@ -171,5 +172,29 @@ public sealed class SchemaUpgradeTests : IDisposable
 
         // Same columns, types and keys; added columns go at the end of the table, so the order isn't compared.
         Assert.Equal(Describe(fresh, "Team").Order(), Describe(upgraded, "Team").Order());
+    }
+
+    [Fact]
+    public async Task Existing_pitches_and_teams_get_the_allocation_columns_with_pitches_allocatable_and_unlit()
+    {
+        string[] pitchColumns = ["CanAllocate", "Floodlit", "Games5v5", "Games7v7", "Games9v9", "Games11v11"];
+        string[] teamColumns = ["AllocationPitchId", "AllocationKickOff", "AllocationFormatSize", "AllocationFormatGames", "AutoAllocate"];
+        using var upgraded = OldStyleDb();
+        foreach (var column in pitchColumns)
+            upgraded.Database.ExecuteSqlRaw($"ALTER TABLE \"Pitch\" DROP COLUMN \"{column}\"");
+        foreach (var column in teamColumns)
+            upgraded.Database.ExecuteSqlRaw($"ALTER TABLE \"Team\" DROP COLUMN \"{column}\"");
+        upgraded.Database.ExecuteSqlRaw("""INSERT INTO "Pitch" ("Id", "Name", "DisplayOrder") VALUES ('7C9E6679-7425-40DE-944B-E07FC1F90AE7', 'Old pitch', 1)""");
+        using var fresh = InMemoryDb();
+        fresh.Database.EnsureCreated();
+
+        Assert.True(SchemaUpgrade.Apply(upgraded));
+
+        Assert.Equal(Describe(fresh, "Pitch").Order(), Describe(upgraded, "Pitch").Order());
+        Assert.Equal(Describe(fresh, "Team").Order(), Describe(upgraded, "Team").Order());
+        var pitch = await upgraded.Pitch.AsNoTracking().SingleAsync();
+        Assert.True(pitch.CanAllocate);
+        Assert.False(pitch.Floodlit);
+        Assert.Null(pitch.Games5v5);
     }
 }

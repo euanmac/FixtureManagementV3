@@ -32,6 +32,7 @@ public static class ApiClientServiceCollectionExtensions
         services.AddHttpClient<ITeamContactService, ApiTeamContactService>(Configure).AddHttpMessageHandler<BearerTokenHandler>();
         services.AddHttpClient<IFixtureService, ApiFixtureService>(Configure).AddHttpMessageHandler<BearerTokenHandler>();
         services.AddHttpClient<IReconciliationService, ApiReconciliationService>(Configure).AddHttpMessageHandler<BearerTokenHandler>();
+        services.AddHttpClient<IAllocationSettingsService, ApiAllocationSettingsService>(Configure).AddHttpMessageHandler<BearerTokenHandler>();
         return services;
     }
 
