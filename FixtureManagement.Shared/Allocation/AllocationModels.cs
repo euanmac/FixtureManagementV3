@@ -24,8 +24,8 @@ public record PitchRule
     /// A size that isn't listed can't be played there. Different sizes can share: each game takes 1/n of the pitch.</summary>
     public IReadOnlyDictionary<TeamSize, int> GamesAtOnce { get; init; } = new Dictionary<TeamSize, int>();
 
-    /// <summary>Games must have finished by then (e.g. no floodlights). Null = no limit.</summary>
-    public TimeOnly? LatestFinish { get; init; }
+    /// <summary>Without floodlights, games must finish by sunset (less <see cref="AllocationSettings.SunsetMargin"/>).</summary>
+    public bool Floodlit { get; init; }
 }
 
 /// <summary>Settings for one age group: its pitches in order of preference, how long its games take, its format.</summary>
@@ -44,8 +44,15 @@ public record LeagueRule
     public required League League { get; init; }
     public bool AutoAllocate { get; init; } = true;
 
-    /// <summary>A kick-off time every team in the league plays at. Null = rotated with the team's age group.</summary>
-    public TimeOnly? KickOff { get; init; }
+    /// <summary>No kick-off before this (nor before the day start). Null = from the day start.</summary>
+    public TimeOnly? EarliestKickOff { get; init; }
+
+    /// <summary>No kick-off after this. Null = no limit (other than the pitch's).</summary>
+    public TimeOnly? LatestKickOff { get; init; }
+
+    /// <summary>Earliest = latest: every game in the league kicks off then.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TimeOnly? FixedKickOff => EarliestKickOff is not null && EarliestKickOff == LatestKickOff ? EarliestKickOff : null;
 }
 
 /// <summary>A team's own settings. Each null value means "use the age group's / league's".</summary>
@@ -69,6 +76,16 @@ public record AllocationSettings
 
     /// <summary>Time between one game finishing and the next starting on the same part of a pitch.</summary>
     public TimeSpan ChangeoverGap { get; init; } = TimeSpan.Zero;
+
+    /// <summary>Games on a pitch without floodlights finish this long before sunset.</summary>
+    public TimeSpan SunsetMargin { get; init; } = TimeSpan.Zero;
+
+    /// <summary>Where the pitches are, for sunset times (default: Thame).</summary>
+    public double Latitude { get; init; } = DefaultLatitude;
+    public double Longitude { get; init; } = DefaultLongitude;
+
+    public const double DefaultLatitude = 51.745;
+    public const double DefaultLongitude = -0.977;
 
     public IReadOnlyList<PitchRule> Pitches { get; init; } = [];
     public IReadOnlyList<AgeGroupRule> AgeGroups { get; init; } = [];

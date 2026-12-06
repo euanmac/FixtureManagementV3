@@ -128,4 +128,68 @@ public class PitchAllocatorTests
         Assert.Equal("Large 3G 09:30", Slot(result, fixtures[1]));
         Assert.Equal("Large 3G 11:00", Slot(result, fixtures[2]));
     }
+
+    // Sunset in Thame on Sunday 6 December 2026 is about 15:55.
+    private static AllocationSettings U11sOnPitch2(bool floodlit = false, int marginMinutes = 0) => Settings with
+    {
+        Pitches = [Large3G, Pitch2 with { Floodlit = floodlit }, Stadium],
+        AgeGroups = [new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId] }],
+        SunsetMargin = TimeSpan.FromMinutes(marginMinutes),
+    };
+
+    private static List<FixtureDto> U11s(int count) =>
+        [.. Enumerable.Range(1, count).Select(i => Home(Team($"U11 {i}", AgeGroup.U11)))];
+
+    [Fact]
+    public void Without_floodlights_the_last_game_must_finish_by_sunset()
+    {
+        var fixtures = U11s(5);
+
+        var result = Allocate(fixtures, settings: U11sOnPitch2());
+
+        // 09:30, 11:00, 12:30, 14:00 (ends 15:30); a fifth would end at 17:00, after sunset.
+        Assert.Equal(["09:30", "11:00", "12:30", "14:00"], result.Allocated.Select(a => a.Start.ToString("HH:mm")));
+        Assert.Equal("No space on Pitch 2", Assert.Single(result.NotAllocated).Reason);
+    }
+
+    [Fact]
+    public void A_floodlit_pitch_has_no_sunset_limit_and_the_margin_brings_the_limit_forward()
+    {
+        Assert.Equal(5, Allocate(U11s(5), settings: U11sOnPitch2(floodlit: true)).Allocated.Count);
+        Assert.Equal(3, Allocate(U11s(5), settings: U11sOnPitch2(marginMinutes: 30)).Allocated.Count);   // by 15:25
+    }
+
+    [Fact]
+    public void A_leagues_kick_off_window_limits_when_its_games_start()
+    {
+        var girls = Enumerable.Range(1, 3).Select(i => Home(Team($"Girls {i}", AgeGroup.U9, League.OxGirls))).ToList();
+        var settings = Settings with
+        {
+            Leagues = [new() { League = League.OxGirls, EarliestKickOff = new(10, 0), LatestKickOff = new(10, 30) }],
+        };
+
+        var result = Allocate(girls, settings: settings);
+
+        // The 3G holds two 7v7s: both at 10:00 (not 09:30); the third would kick off at 11:30, after 10:30.
+        Assert.Equal(["10:00", "10:00"], result.Allocated.Select(a => a.Start.ToString("HH:mm")));
+        Assert.Equal("No space on Large 3G between 10:00 and 10:30", Assert.Single(result.NotAllocated).Reason);
+    }
+
+    [Fact]
+    public void The_same_earliest_and_latest_kick_off_is_a_fixed_kick_off_placed_before_the_others()
+    {
+        var fixedTime = Home(Team("Over 50s", AgeGroup.U11, League.OxOver50));
+        var others = U11s(2);
+        var settings = Settings with
+        {
+            AgeGroups = [new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId] }],
+            Leagues = [new() { League = League.OxOver50, EarliestKickOff = new(11, 0), LatestKickOff = new(11, 0) }],
+        };
+
+        var result = Allocate([.. others, fixedTime], settings: settings);
+
+        // Over 50s get 11:00 first; the others fill round it: 09:30, then 12:30 (11:00 is taken).
+        Assert.Equal("Pitch 2 11:00", Slot(result, fixedTime));
+        Assert.Equal(["Pitch 2 09:30", "Pitch 2 12:30"], others.Select(f => Slot(result, f)).Order());
+    }
 }

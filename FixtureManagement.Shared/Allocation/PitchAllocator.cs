@@ -9,12 +9,14 @@ namespace FixtureManagement.Shared.Allocation;
 /// and nothing is changed – the caller saves the result (as unconfirmed allocations).
 ///
 /// Day by day, fixtures are placed one at a time (a fold over an immutable <see cref="DayState"/>):
-/// 1. fixtures with a fixed kick-off (team's, else league's), at exactly that time;
+/// 1. fixtures with a fixed kick-off (team's, else the league's when its earliest and latest kick-off are the same),
+///    at exactly that time;
 /// 2. then youngest age group first; within an age group the team with the fewest late kick-offs this season goes
 ///    last (<see cref="AllocationRotation"/>).
 /// Everything is played as early as possible: each goes at the earliest time, from the day start, with room for it on
 /// any of its pitches (team's pitch, else its age group's); if two pitches tie, the preferred one. Pitches fill back
-/// to back. Bookings and existing allocations take up
+/// to back. A league's earliest / latest kick-off limit the start; on a pitch without floodlights the game must
+/// finish by sunset (less the margin). Bookings and existing allocations take up
 /// room; a game takes 1/n of a pitch that holds n games of its size at once (× the number of games side by side).
 /// </summary>
 public static class PitchAllocator
@@ -63,31 +65,30 @@ public static class PitchAllocator
             return state.NotPlaced(fixture, $"{string.Join(", ", pitches.Select(p => p.Name))} can't take {MatchFormat.SizeName(format.Size)} games");
 
         var duration = rules.Duration(fixture);
-        var kickOff = rules.KickOff(fixture);
+        var window = rules.Window(fixture);
         var slot = suitable
-            .Select(pitch => (Pitch: pitch, Start: EarliestStart(state, pitch, rules.Share(pitch, format), duration, kickOff, rules)))
+            .Select(pitch => (Pitch: pitch, Start: EarliestStart(state, pitch, rules.Share(pitch, format), duration, window,
+                rules.LatestFinish(pitch, fixture.Date), rules)))
             .Where(s => s.Start is not null)
             .OrderBy(s => s.Start)                                    // earliest kick-off on any of its pitches;
             .FirstOrDefault();                                        // a tie keeps preference order (OrderBy is stable)
         if (slot.Start is null)
-            return state.NotPlaced(fixture, NoSpace(suitable, kickOff));
+            return state.NotPlaced(fixture, NoSpace(suitable, window));
 
         return state.Placed(fixture, slot.Pitch, slot.Start.Value, duration, rules.Share(slot.Pitch, format));
     }
 
-    private static string NoSpace(IReadOnlyList<PitchRule> pitches, TimeSpan? kickOff) =>
-        $"No space on {string.Join(", ", pitches.Select(p => p.Name))}" + (kickOff is null ? "" : $" at {TimeOnly.FromTimeSpan(kickOff.Value):HH:mm}");
+    private static string NoSpace(IReadOnlyList<PitchRule> pitches, KickOffWindow window) =>
+        $"No space on {string.Join(", ", pitches.Select(p => p.Name))}" + window.Describe();
 
-    /// <summary>The earliest start on the pitch with room for the whole game (or only the fixed kick-off), or null.</summary>
-    private static TimeSpan? EarliestStart(DayState state, PitchRule pitch, int share, TimeSpan duration, TimeSpan? kickOff, Rules rules)
+    /// <summary>The earliest start on the pitch, within the kick-off window, with room for the whole game, or null.</summary>
+    private static TimeSpan? EarliestStart(DayState state, PitchRule pitch, int share, TimeSpan duration, KickOffWindow window,
+        TimeSpan latestFinish, Rules rules)
     {
         var used = state.Used.Where(u => u.PitchId == pitch.PitchId).ToList();
-        IEnumerable<TimeSpan> candidates = kickOff is null
-            ? used.Select(u => u.End + rules.Gap).Where(t => t > rules.DayStart).Prepend(rules.DayStart).Distinct().Order()
-            : [kickOff.Value];
-        var latestFinish = pitch.LatestFinish?.ToTimeSpan() ?? TimeSpan.FromDays(1);
+        var candidates = used.Select(u => u.End + rules.Gap).Where(t => t > window.Earliest).Prepend(window.Earliest).Distinct().Order();
         return candidates
-            .Where(start => start + duration <= latestFinish)
+            .Where(start => start <= window.Latest && start + duration <= latestFinish)
             .Select(start => (TimeSpan?)start)
             .FirstOrDefault(start => Fits(used, start!.Value, start.Value + duration, share, rules.Capacity(pitch), rules.Gap));
     }
@@ -131,6 +132,17 @@ public static class PitchAllocator
         return (booking.PitchId, start < TimeSpan.Zero ? TimeSpan.Zero : start, end > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : end);
     }
 
+    /// <summary>When the game may kick off (Earliest = Latest for a fixed kick-off).</summary>
+    private sealed record KickOffWindow(TimeSpan Earliest, TimeSpan Latest, bool IsFixed, bool HasLatest)
+    {
+        public string Describe() =>
+            IsFixed ? $" at {Time(Earliest)}"
+            : HasLatest ? $" between {Time(Earliest)} and {Time(Latest)}"
+            : "";
+
+        private static string Time(TimeSpan t) => TimeOnly.FromTimeSpan(t).ToString("HH:mm");
+    }
+
     /// <summary>Something taking up <see cref="Share"/> of a pitch (out of <see cref="Rules.Capacity"/>) from Start to End.</summary>
     private sealed record Use(Guid PitchId, TimeSpan Start, TimeSpan End, int Share);
 
@@ -164,7 +176,27 @@ public static class PitchAllocator
 
         public bool AutoAllocate(FixtureDto f) => Team(f)?.AutoAllocate ?? League(f)?.AutoAllocate ?? true;
 
-        public TimeSpan? KickOff(FixtureDto f) => (Team(f)?.KickOff ?? League(f)?.KickOff)?.ToTimeSpan();
+        /// <summary>A fixed kick-off: the team's, else the league's (earliest = latest). Null = any time in the window.</summary>
+        public TimeSpan? KickOff(FixtureDto f) => (Team(f)?.KickOff ?? League(f)?.FixedKickOff)?.ToTimeSpan();
+
+        public KickOffWindow Window(FixtureDto f)
+        {
+            var fixedTime = KickOff(f);
+            if (fixedTime is not null) return new KickOffWindow(fixedTime.Value, fixedTime.Value, IsFixed: true, HasLatest: true);
+            var league = League(f);
+            var leagueEarliest = league?.EarliestKickOff?.ToTimeSpan();
+            var earliest = leagueEarliest is not null && leagueEarliest.Value > DayStart ? leagueEarliest.Value : DayStart;
+            var latest = league?.LatestKickOff?.ToTimeSpan();
+            return new KickOffWindow(earliest, latest ?? TimeSpan.FromDays(1), IsFixed: false, HasLatest: latest is not null);
+        }
+
+        /// <summary>Floodlit: midnight. Otherwise sunset that day, less the margin.</summary>
+        public TimeSpan LatestFinish(PitchRule pitch, DateOnly date)
+        {
+            if (pitch.Floodlit) return TimeSpan.FromDays(1);
+            var sunset = Sunset.On(date, settings.Latitude, settings.Longitude);
+            return sunset is null ? TimeSpan.FromDays(1) : sunset.Value.ToTimeSpan() - settings.SunsetMargin;
+        }
 
         public MatchFormat Format(FixtureDto f) =>
             Team(f)?.Format ?? AgeGroup(f)?.Format ?? new MatchFormat(TeamRules.TeamSize(f.Team.AgeGroup));
