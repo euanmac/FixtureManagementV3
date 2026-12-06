@@ -42,12 +42,12 @@
             <h3>@(gameWeekStart.ToString("dddd, d MMMM yyyy")) to @(gameWeekEnd.ToString("dddd, d MMMM yyyy"))</h3>
         </div>
         <div class="col text-end">
-                <a class="btn btn-secondary" href="gameweek" data-enhance-nav="false">today</a>
+                <a class="btn btn-secondary" href="@WeekUrl(null)" data-enhance-nav="false">today</a>
                 <div class="btn-group">
-                    <a class="btn btn-dark" aria-label="prevSat" href="@($"gameweek?matchday={gameWeekStart.AddDays(-7).ToString("dd-MMM-yyyy")}")" data-enhance-nav="false">
+                    <a class="btn btn-dark" aria-label="prevSat" href="@WeekUrl(gameWeekStart.AddDays(-7))" data-enhance-nav="false">
                         <i class="bi bi-chevron-left align-middle" data-toggle="tooltip" data-original-title=""></i>
                     </a>
-                    <a class="btn btn-dark" aria-label="nextSat" href="@($"gameweek?matchday={gameWeekStart.AddDays(7).ToString("dd-MMM-yyyy")}")" data-enhance-nav="false">
+                    <a class="btn btn-dark" aria-label="nextSat" href="@WeekUrl(gameWeekStart.AddDays(7))" data-enhance-nav="false">
                         <i class="bi bi-chevron-right align-middle" data-toggle="tooltip" data-original-title=""></i>
                     </a>
                 </div>
@@ -76,6 +76,18 @@
         </div>
     }
 @* </div> *@
+    @* Filters: toggle buttons that put the choice in the address, as on Review FullTime. The bulk buttons above act on
+       the fixtures shown. *@
+    <div class="mb-2">
+        <FilterRow Label="Venue" Options="VenueFilterOptions()" />
+        <FilterRow Label="League" Options="LeagueFilterOptions()" />
+        <FilterRow Label="Day" Options="DayFilterOptions()" />
+        <FilterRow Label="Allocation" Options="AllocationFilterOptions()" />
+        @if (IsFiltered)
+        {
+            <a class="small" href="@ShowAllUrl">Show all</a>
+        }
+    </div>
     <table class="table table-sm table-stripedx quickgrid">
         <thead>
             <tr>
@@ -114,12 +126,12 @@
         </thead>
         <tbody>
             @{stripe = false;}
-            @foreach (var team in fixtureRecResults.Keys)
+            @foreach (var (team, rows) in VisibleResults)
             {
                 var rowColour = stripe ? bgTableBgStriped : bgTableBg;
                 var newRow = true;
                 stripe = !stripe;
-                @foreach (var item in fixtureRecResults[team])
+                @foreach (var item in rows)
                 {
                     <tr>
                         <td style="@($"background-color: var({rowColour})")">
@@ -257,9 +269,9 @@
     private string bgTableBg = "--bs-table-bg";
     private string bgTableBgStriped = "--bs-table-striped-bg";
     private bool buttonsDisabled = true;
-    private int downloadCount;
-    private int unconfirmedCount;
-    private int unmatchedCount;
+    private int downloadCount => VisibleRows.Count(f => f.RecStatus == FixtureRecMatchType.fullTimeUnmatched);
+    private int unconfirmedCount => VisibleRows.Count(f => f.IsAllocated && !f.IsConfirmed);
+    private int unmatchedCount => DeletableUnmatched.Count();
 
     public Dictionary<TeamDto, List<TeamReconiliationRow>> fixtureRecResults {get; set;} = new();
 
@@ -271,6 +283,7 @@
     private DateOnly? matchDay { get; set; }
 
     private IEnumerable<TeamReconiliationRow> AllRows => fixtureRecResults.Values.SelectMany(x => x);
+    private IEnumerable<TeamReconiliationRow> VisibleRows => VisibleResults.SelectMany(t => t.Rows);
 
     private const string Source = "FullTime";
     private ReconciliationWeekDto? week;
@@ -285,6 +298,12 @@
     // links (same page, new ?matchday) reloads the table. On the static site this runs once per request.
     protected override async Task OnParametersSetAsync()
     {
+        static HashSet<string> Set(string[]? values) => (values ?? []).Where(v => !string.IsNullOrEmpty(v)).ToHashSet();
+        filterVenue = Set(Venue);
+        filterLeague = Set(League);
+        filterDay = Set(Day);
+        filterAllocation = Set(Allocation);
+
         var day = matchDay ?? DateOnly.FromDateTime(DateTime.Now);
         if (loadedDay != day)
         {
@@ -310,15 +329,7 @@
         var teams = await TeamService.GetTeamsAsync();
         week = await ReconciliationService.GetWeekAsync(Source, gameWeekStart, gameWeekEnd);
         fixtureRecResults = GameweekRows.Build(teams, gameWeekStart, gameWeekEnd, fixtures, week);
-        UpdateCounts();
         buttonsDisabled = false;
-    }
-
-    private void UpdateCounts()
-    {
-        downloadCount = AllRows.Count(f => f.RecStatus == FixtureRecMatchType.fullTimeUnmatched);
-        unconfirmedCount = AllRows.Count(f => f.IsAllocated && !f.IsConfirmed);
-        unmatchedCount = DeletableUnmatched.Count();
     }
 
     /// <summary>
@@ -330,7 +341,7 @@
     /// ones are never bulk-deleted – the booking needs dealing with first (delete them one by one if they must go).
     /// </summary>
     private IEnumerable<TeamReconiliationRow> DeletableUnmatched =>
-        AllRows.Where(f => f.RecStatus == FixtureRecMatchType.localFixtureUnmatched && !f.IsAllocated && f.Id != Guid.Empty);
+        VisibleRows.Where(f => f.RecStatus == FixtureRecMatchType.localFixtureUnmatched && !f.IsAllocated && f.Id != Guid.Empty);
 
     private static string StatusIcon(TeamReconiliationRow row) => NeedsReview(row)
         ? "bi bi-exclamation-triangle text-warning"
@@ -354,7 +365,7 @@
         {
             case Action.Download:
                 //Add every FullTime fixture that has no local match, in one save
-                var toAdd = AllRows
+                var toAdd = VisibleRows
                     .Where(f => f.RecStatus == FixtureRecMatchType.fullTimeUnmatched)
                     .Select(ToFixture)
                     .ToList();
@@ -375,7 +386,7 @@
 
             case Action.Confirm:
                 //Confirm all allocated but unconfirmed fixtures
-                var toConfirm = AllRows.Where(f => f.IsAllocated && !f.IsConfirmed).Select(f => f.Id).ToList();
+                var toConfirm = VisibleRows.Where(f => f.IsAllocated && !f.IsConfirmed).Select(f => f.Id).ToList();
                 await FixtureService.ConfirmAllocationsAsync(toConfirm);
                 break;
         }
@@ -410,11 +421,98 @@
         }
         else
         {
-            NavigationManager.NavigateTo(ThisWeekUrl);
+            NavigationManager.NavigateTo(WeekUrl(loadedDay!.Value));
         }
     }
 
-    private string ThisWeekUrl => $"/gameweek?matchday={loadedDay!.Value.ToString("dd-MMM-yyyy")}";
+    /// <summary>This page for another week (null = this week), keeping the filters.</summary>
+    private string WeekUrl(DateOnly? day) =>
+        NavigationManager.GetUriWithQueryParameter("matchday", day?.ToString("dd-MMM-yyyy"));
+
+    // ---------- filters (by fixture) ----------
+
+    [SupplyParameterFromQuery(Name = "venue")] public string[]? Venue { get; set; }
+    [SupplyParameterFromQuery(Name = "league")] public string[]? League { get; set; }
+    [SupplyParameterFromQuery(Name = "day")] public string[]? Day { get; set; }
+    [SupplyParameterFromQuery(Name = "alloc")] public string[]? Allocation { get; set; }
+
+    private HashSet<string> filterVenue = [];
+    private HashSet<string> filterLeague = [];
+    private HashSet<string> filterDay = [];
+    private HashSet<string> filterAllocation = [];
+
+    private const string NotConfirmed = "unconfirmed";
+
+    private bool IsFiltered => filterVenue.Count + filterLeague.Count + filterDay.Count + filterAllocation.Count > 0;
+
+    private string ShowAllUrl => NavigationManager.GetUriWithQueryParameters(
+        new Dictionary<string, object?> { ["venue"] = null, ["league"] = null, ["day"] = null, ["alloc"] = null });
+
+    /// <summary>Rows for an actual fixture – not "no fixture this week" / "couldn't read FullTime" placeholders.</summary>
+    private static bool IsFixture(TeamReconiliationRow row) =>
+        row.RecStatus is not (FixtureRecMatchType.noFixture or FixtureRecMatchType.pending or FixtureRecMatchType.unknownTeam);
+
+    private static string VenueValue(TeamReconiliationRow row) => row.Venue == "H" ? "home" : "away";
+    private static string LeagueValue(TeamReconiliationRow row) => row.Team.League.ToString();
+    private static string DayValue(TeamReconiliationRow row) => row.MatchDate.DayOfWeek.ToString();
+    private static string AllocationValue(TeamReconiliationRow row) => row.IsAllocated && !row.IsConfirmed ? NotConfirmed : "";
+
+    private static bool Matches(HashSet<string> filter, string value) => filter.Count == 0 || filter.Contains(value);
+
+    /// <summary>Whether the row passes every filter except those named. A placeholder row (no fixture) has no venue,
+    /// day or allocation, so it's only shown while those rows are off.</summary>
+    private bool Passes(TeamReconiliationRow row, params string[] ignore)
+    {
+        var fixtureFilters = (ignore.Contains("venue") ? 0 : filterVenue.Count) + (ignore.Contains("day") ? 0 : filterDay.Count)
+                             + (ignore.Contains("alloc") ? 0 : filterAllocation.Count);
+        if (!IsFixture(row)) return fixtureFilters == 0 && (ignore.Contains("league") || Matches(filterLeague, LeagueValue(row)));
+        return (ignore.Contains("venue") || Matches(filterVenue, VenueValue(row)))
+               && (ignore.Contains("league") || Matches(filterLeague, LeagueValue(row)))
+               && (ignore.Contains("day") || Matches(filterDay, DayValue(row)))
+               && (ignore.Contains("alloc") || Matches(filterAllocation, AllocationValue(row)));
+    }
+
+    /// <summary>The teams with rows that pass the filters, in display order.</summary>
+    private IEnumerable<(TeamDto Team, List<TeamReconiliationRow> Rows)> VisibleResults =>
+        fixtureRecResults
+            .Select(t => (Team: t.Key, Rows: t.Value.Where(r => Passes(r)).ToList()))
+            .Where(t => t.Rows.Count > 0);
+
+    /// <summary>A row of toggle buttons, each with the number of fixtures it would show given the other rows' filters.</summary>
+    private IReadOnlyList<FilterOption> Options(string key, HashSet<string> selected, IEnumerable<(string Value, string Label)> values,
+        Func<TeamReconiliationRow, string> valueOf)
+    {
+        var counted = AllRows.Where(r => IsFixture(r) && Passes(r, key)).ToList();
+        string Url(string value)
+        {
+            var toggled = selected.Contains(value) ? selected.Where(v => v != value).ToArray() : [.. selected, value];
+            return NavigationManager.GetUriWithQueryParameters(new Dictionary<string, object?> { [key] = toggled.Length > 0 ? toggled : null });
+        }
+        var options = new List<FilterOption>();
+        foreach (var (value, label) in values)
+        {
+            int count = counted.Count(r => valueOf(r) == value);
+            if (count > 0 || selected.Contains(value)) options.Add(new FilterOption(label, count, selected.Contains(value), Url(value)));
+        }
+        return options;
+    }
+
+    private IReadOnlyList<FilterOption> VenueFilterOptions() =>
+        Options("venue", filterVenue, [("home", "Home"), ("away", "Away")], VenueValue);
+
+    private IReadOnlyList<FilterOption> LeagueFilterOptions() =>
+        Options("league", filterLeague,
+            fixtureRecResults.Keys.Select(t => t.League).Distinct().OrderBy(l => l.DisplayName()).Select(l => (l.ToString(), l.DisplayName())),
+            LeagueValue);
+
+    /// <summary>The days of the week that have fixtures, in order (Monday first, as the week runs).</summary>
+    private IReadOnlyList<FilterOption> DayFilterOptions() =>
+        Options("day", filterDay,
+            Enumerable.Range(0, 7).Select(i => gameWeekStart.AddDays(i).DayOfWeek).Select(d => (d.ToString(), d.ToString()[..3])),
+            DayValue);
+
+    private IReadOnlyList<FilterOption> AllocationFilterOptions() =>
+        Options("alloc", filterAllocation, [(NotConfirmed, "Not confirmed")], AllocationValue);
 
     private string ActionURL(string action, Guid id) => $"fixtures/{action}?id={id.ToString()}&returnUrl={Uri.EscapeDataString(NavigationManager.Uri)}";
 }

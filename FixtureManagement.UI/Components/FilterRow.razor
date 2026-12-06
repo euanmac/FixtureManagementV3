@@ -1,5 +1,8 @@
 @* A row of filter buttons: a label, then one link per option with its count; the active one is highlighted.
    Links rather than a form, so a filter works with one click on the static site and in the app. *@
+@* A row with nothing to choose isn't shown. *@
+@if (Options.Count > 0)
+{
 <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
     <span class="small text-muted me-1 filter-label">@Label</span>
     @foreach (var option in Options)
@@ -10,6 +13,7 @@
         </a>
     }
 </div>
+}
 
 @code {
     [Parameter, EditorRequired] public string Label { get; set; } = "";

@@ -127,6 +127,73 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
         Assert.Contains("Same FC", page.Markup);
     }
 
+    private static string Filter(IRenderedComponent<Gameweek> page, string label) =>
+        string.Join(" | ", page.FindAll(".filter-label").Single(l => l.TextContent == label).ParentElement!
+            .QuerySelectorAll("a").Select(a => System.Text.RegularExpressions.Regex.Replace(a.TextContent, @"\s+", " ").Trim()));
+
+    private static List<string> Opponents(IRenderedComponent<Gameweek> page) =>
+        [.. new[] { "Same FC", "Dropped FC", "Booked FC", "New FC", "Moved FC" }.Where(o => page.FindAll("tbody tr").Any(r => r.TextContent.Contains(o)))];
+
+    [Fact]
+    public async Task The_filters_count_fixtures_and_nothing_is_filtered_by_default()
+    {
+        var page = await RenderLoadedAsync();
+
+        Assert.Equal("Home 3 | Away 2", Filter(page, "Venue"));
+        Assert.Equal("Wycombe and South Bucks Minor League 5", Filter(page, "League"));
+        Assert.Equal("Sun 5", Filter(page, "Day"));                              // only days with fixtures
+        Assert.Equal("Not confirmed 1", Filter(page, "Allocation"));
+        Assert.Equal(5, Opponents(page).Count);
+        Assert.DoesNotContain(page.FindAll("a"), a => a.TextContent == "Show all");
+    }
+
+    [Fact]
+    public async Task Home_shows_only_home_fixtures_and_the_bulk_buttons_act_on_those_only()
+    {
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&venue=home");
+
+        var page = await RenderLoadedAsync();
+
+        Assert.Equal(["Same FC", "Booked FC", "Moved FC"], Opponents(page));
+        Assert.Equal("Download 0", page.Find("button[value='Download']").TextContent.Trim());       // New FC is away
+        Assert.Equal("Delete Unmatched 0", page.Find("button[value='Delete']").TextContent.Trim()); // Dropped FC is away
+        var home = page.FindAll("a").Single(a => a.TextContent.Contains("Home"));
+        Assert.Equal("true", home.GetAttribute("aria-current"));
+        Assert.DoesNotContain("venue=", home.GetAttribute("href"));                                // clicking it again clears it
+        Assert.Contains(page.FindAll("a"), a => a.TextContent == "Show all" && !a.GetAttribute("href")!.Contains("venue="));
+        // Moving to another week keeps the filter.
+        Assert.Contains("venue=home", page.Find("a[aria-label='prevSat']").GetAttribute("href"));
+    }
+
+    [Fact]
+    public async Task Not_confirmed_shows_unconfirmed_allocations_and_Confirm_confirms_just_those()
+    {
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&alloc=unconfirmed");
+
+        var page = await RenderLoadedAsync();
+
+        Assert.Equal(["Booked FC"], Opponents(page));
+        await page.Find("button[value='Confirm']").ClickAsync(new());
+
+        await Fixtures.Received(1).ConfirmAllocationsAsync(
+            Arg.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1 && ids.First() == droppedAllocated.Id), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_team_with_no_fixture_this_week_is_hidden_once_a_venue_day_or_allocation_filter_is_on()
+    {
+        var bears = new TeamDto { Id = Guid.NewGuid(), Name = "Bears", AgeGroup = AgeGroup.U14, League = League.WycAndSouthBucksMinor };
+        Teams.GetTeamsAsync(Arg.Any<CancellationToken>()).Returns([lions, bears]);
+
+        var all = await RenderLoadedAsync();
+        Assert.Contains(all.FindAll("tbody a"), a => a.TextContent == bears.DisplayName);
+
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&day=Sunday");
+        var sunday = await RenderLoadedAsync();
+        Assert.DoesNotContain(sunday.FindAll("tbody a"), a => a.TextContent == bears.DisplayName);
+        Assert.Equal(5, Opponents(sunday).Count);
+    }
+
     [Fact]
     public async Task A_FullTime_fixture_someone_chose_not_to_add_is_accepted_and_can_still_be_downloaded()
     {
