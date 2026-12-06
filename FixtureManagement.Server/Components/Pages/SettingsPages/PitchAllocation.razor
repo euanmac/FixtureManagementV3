@@ -1,0 +1,335 @@
+@page "/settings/allocation"
+@attribute [Authorize(Roles = UserAdminService.AdminRole)]
+@using FixtureManagement.Shared
+@using FixtureManagement.Shared.Allocation
+@inject IAllocationSettingsService AllocationSettingsService
+@inject ITeamService TeamService
+@inject IFixtureService FixtureService
+@inject NavigationManager NavigationManager
+
+@* All the pitch allocation settings on one static form (website only, admins). Gameweek's "Allocate this week"
+   uses them. Saving replaces everything, so every row is posted. *@
+
+<PageTitle>Pitch allocation</PageTitle>
+
+<h1>Pitch allocation</h1>
+<p>How <strong>Allocate this week</strong> on Gameweek places home fixtures: each game goes at the earliest time with
+    room on one of its pitches, youngest age groups first, and the late kick-offs are shared out within each age group.</p>
+
+@if (Saved && Form is not null && errors.Count == 0 && !posted)
+{
+    <div class="alert alert-success" role="status">Settings saved.</div>
+}
+@if (suggested)
+{
+    <div class="alert alert-info" role="status">
+        Some values (age group pitches and game lengths, games at once on each pitch) were filled in from this season's
+        allocations. Check them, then <strong>Save</strong> – nothing is saved until you do.
+    </div>
+}
+@if (errors.Count > 0)
+{
+    <div class="alert alert-danger" role="alert">
+        <p class="mb-1">Nothing was saved:</p>
+        <ul class="mb-0">
+            @foreach (var error in errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </div>
+}
+
+@if (Form is not null)
+{
+    <EditForm Model="Form" method="post" OnSubmit="SaveAsync" FormName="allocation" Enhance>
+
+        <h2 class="h4 mt-4">General</h2>
+        <div class="row g-3 mb-2">
+            <div class="col-sm-6 col-md-3">
+                <label class="form-label" for="dayStart">Pitches start at</label>
+                <InputDate id="dayStart" Type="InputDateType.Time" @bind-Value="Form.DayStart" class="form-control" />
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <label class="form-label" for="changeover">Changeover (minutes)</label>
+                <InputNumber id="changeover" @bind-Value="Form.ChangeoverMinutes" class="form-control" min="0" />
+                <div class="form-text">Gap between games on the same space.</div>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <label class="form-label" for="sunsetMargin">Finish before sunset (minutes)</label>
+                <InputNumber id="sunsetMargin" @bind-Value="Form.SunsetMarginMinutes" class="form-control" min="0" />
+                <div class="form-text">For pitches without floodlights.</div>
+            </div>
+            <div class="col-sm-6 col-md-3">
+                <label class="form-label">Location (for sunset)</label>
+                <div class="input-group">
+                    <InputNumber @bind-Value="Form.Latitude" class="form-control" step="any" aria-label="Latitude" />
+                    <InputNumber @bind-Value="Form.Longitude" class="form-control" step="any" aria-label="Longitude" />
+                </div>
+                <div class="form-text">Latitude, longitude. Sunset @(SunsetToday()) today.</div>
+            </div>
+        </div>
+
+        <h2 class="h4 mt-4">Pitches</h2>
+        <p class="text-muted small">Games at once: how many games of each size fit on the pitch together (blank = that size isn't played there).
+            Different sizes can share – each game takes its part of the pitch.</p>
+        <table class="table table-sm align-middle allocation-table">
+            <thead>
+                <tr>
+                    <th>Pitch</th>
+                    <th class="text-center">Allocate</th>
+                    <th class="text-center">Floodlit</th>
+                    @foreach (var size in Sizes)
+                    {
+                        <th class="text-center">@MatchFormat.SizeName(size)</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < Form.Pitches.Count; i++)
+                {
+                    var index = i;
+                    <tr>
+                        <td>
+                            @PitchName(Form.Pitches[index].PitchId)
+                            <input type="hidden" name="@($"Form.Pitches[{index}].PitchId")" value="@Form.Pitches[index].PitchId" />
+                        </td>
+                        <td class="text-center"><InputCheckbox name="@($"Form.Pitches[{index}].CanAllocate")" @bind-Value="Form.Pitches[index].CanAllocate" class="form-check-input" aria-label="Allocate automatically" /></td>
+                        <td class="text-center"><InputCheckbox name="@($"Form.Pitches[{index}].Floodlit")" @bind-Value="Form.Pitches[index].Floodlit" class="form-check-input" aria-label="Floodlit" /></td>
+                        <td><InputNumber name="@($"Form.Pitches[{index}].Games5v5")" @bind-Value="Form.Pitches[index].Games5v5" class="form-control form-control-sm number" min="0" aria-label="5v5 games at once" /></td>
+                        <td><InputNumber name="@($"Form.Pitches[{index}].Games7v7")" @bind-Value="Form.Pitches[index].Games7v7" class="form-control form-control-sm number" min="0" aria-label="7v7 games at once" /></td>
+                        <td><InputNumber name="@($"Form.Pitches[{index}].Games9v9")" @bind-Value="Form.Pitches[index].Games9v9" class="form-control form-control-sm number" min="0" aria-label="9v9 games at once" /></td>
+                        <td><InputNumber name="@($"Form.Pitches[{index}].Games11v11")" @bind-Value="Form.Pitches[index].Games11v11" class="form-control form-control-sm number" min="0" aria-label="11v11 games at once" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h2 class="h4 mt-4">Age groups</h2>
+        <p class="text-muted small">Number the pitches each age group can use: 1 = preferred. A game goes at the earliest time on any of them;
+            the preference only settles a tie. Blank format = the usual size for the age group, one game.</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle allocation-table">
+                <thead>
+                    <tr>
+                        <th>Age group</th>
+                        @foreach (var pitch in Form.Pitches)
+                        {
+                            <th class="text-center small">@PitchName(pitch.PitchId)</th>
+                        }
+                        <th>Minutes</th>
+                        <th>Format</th>
+                        <th>Games</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var a = 0; a < Form.AgeGroups.Count; a++)
+                    {
+                        var ageIndex = a;
+                        var row = Form.AgeGroups[ageIndex];
+                        <tr>
+                            <td>
+                                @row.AgeGroup
+                                <input type="hidden" name="@($"Form.AgeGroups[{ageIndex}].AgeGroup")" value="@row.AgeGroup" />
+                            </td>
+                            @for (var p = 0; p < Form.Pitches.Count; p++)
+                            {
+                                var pitchIndex = p;
+                                while (row.Preferences.Count <= pitchIndex) row.Preferences.Add(null);
+                                <td><InputNumber name="@($"Form.AgeGroups[{ageIndex}].Preferences[{pitchIndex}]")" @bind-Value="Form.AgeGroups[ageIndex].Preferences[pitchIndex]" class="form-control form-control-sm number" min="1"
+                                                 aria-label="@($"{row.AgeGroup} preference for {PitchName(Form.Pitches[pitchIndex].PitchId)}")" /></td>
+                            }
+                            <td><InputNumber name="@($"Form.AgeGroups[{ageIndex}].DurationMinutes")" @bind-Value="Form.AgeGroups[ageIndex].DurationMinutes" class="form-control form-control-sm number" min="10"
+                                             placeholder="@((int)AllocationSettings.DefaultDuration.TotalMinutes)" aria-label="@($"{row.AgeGroup} minutes")" /></td>
+                            <td>
+                                <InputSelect name="@($"Form.AgeGroups[{ageIndex}].FormatSize")" @bind-Value="Form.AgeGroups[ageIndex].FormatSize" class="form-select form-select-sm" aria-label="@($"{row.AgeGroup} match size")">
+                                    <option value="">@MatchFormat.SizeName(TeamRules.TeamSize(row.AgeGroup))</option>
+                                    @foreach (var size in Sizes)
+                                    {
+                                        <option value="@size">@MatchFormat.SizeName(size)</option>
+                                    }
+                                </InputSelect>
+                            </td>
+                            <td><InputNumber name="@($"Form.AgeGroups[{ageIndex}].FormatGames")" @bind-Value="Form.AgeGroups[ageIndex].FormatGames" class="form-control form-control-sm number" min="1" placeholder="1"
+                                             aria-label="@($"{row.AgeGroup} games side by side")" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <h2 class="h4 mt-4">Leagues</h2>
+        <p class="text-muted small">Kick-off times limit when the league's games can start. The same earliest and latest time = a fixed kick-off.
+            Tick <em>Manual only</em> for leagues whose games are never allocated automatically.</p>
+        <table class="table table-sm align-middle allocation-table">
+            <thead>
+                <tr>
+                    <th>League</th>
+                    <th class="text-center">Manual only</th>
+                    <th>Earliest kick-off</th>
+                    <th>Latest kick-off</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var l = 0; l < Form.Leagues.Count; l++)
+                {
+                    var leagueIndex = l;
+                    var row = Form.Leagues[leagueIndex];
+                    <tr>
+                        <td>
+                            @row.League.DisplayName()
+                            <input type="hidden" name="@($"Form.Leagues[{leagueIndex}].League")" value="@row.League" />
+                        </td>
+                        <td class="text-center"><InputCheckbox name="@($"Form.Leagues[{leagueIndex}].ManualOnly")" @bind-Value="Form.Leagues[leagueIndex].ManualOnly" class="form-check-input" aria-label="@($"{row.League.DisplayName()} manual only")" /></td>
+                        <td><InputDate Type="InputDateType.Time" name="@($"Form.Leagues[{leagueIndex}].EarliestKickOff")" @bind-Value="Form.Leagues[leagueIndex].EarliestKickOff" class="form-control form-control-sm" aria-label="@($"{row.League.DisplayName()} earliest kick-off")" /></td>
+                        <td><InputDate Type="InputDateType.Time" name="@($"Form.Leagues[{leagueIndex}].LatestKickOff")" @bind-Value="Form.Leagues[leagueIndex].LatestKickOff" class="form-control form-control-sm" aria-label="@($"{row.League.DisplayName()} latest kick-off")" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h2 class="h4 mt-4">Teams</h2>
+        <details open="@(TeamOverrideCount > 0 || errors.Count > 0)">
+            <summary class="mb-2">Team overrides (@TeamOverrideCount set) – blank = the league's and age group's settings</summary>
+            <p class="text-muted small">A team's pitch is used <em>always</em>: if it's full the game isn't allocated. A kick-off time is fixed.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle allocation-table">
+                    <thead>
+                        <tr>
+                            <th>Team</th>
+                            <th>Pitch</th>
+                            <th>Kick-off</th>
+                            <th>Format</th>
+                            <th>Games</th>
+                            <th>Auto-allocate</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (var t = 0; t < Form.Teams.Count; t++)
+                        {
+                            var teamIndex = t;
+                            var row = Form.Teams[teamIndex];
+                            var name = TeamName(row.TeamId);
+                            <tr>
+                                <td>
+                                    @name
+                                    <input type="hidden" name="@($"Form.Teams[{teamIndex}].TeamId")" value="@row.TeamId" />
+                                </td>
+                                <td>
+                                    <InputSelect name="@($"Form.Teams[{teamIndex}].PitchId")" @bind-Value="Form.Teams[teamIndex].PitchId" class="form-select form-select-sm" aria-label="@($"{name} pitch")">
+                                        <option value="">Age group's</option>
+                                        @foreach (var pitch in Form.Pitches)
+                                        {
+                                            <option value="@pitch.PitchId">@PitchName(pitch.PitchId)</option>
+                                        }
+                                    </InputSelect>
+                                </td>
+                                <td><InputDate Type="InputDateType.Time" name="@($"Form.Teams[{teamIndex}].KickOff")" @bind-Value="Form.Teams[teamIndex].KickOff" class="form-control form-control-sm" aria-label="@($"{name} kick-off")" /></td>
+                                <td>
+                                    <InputSelect name="@($"Form.Teams[{teamIndex}].FormatSize")" @bind-Value="Form.Teams[teamIndex].FormatSize" class="form-select form-select-sm" aria-label="@($"{name} match size")">
+                                        <option value="">Age group's</option>
+                                        @foreach (var size in Sizes)
+                                        {
+                                            <option value="@size">@MatchFormat.SizeName(size)</option>
+                                        }
+                                    </InputSelect>
+                                </td>
+                                <td><InputNumber name="@($"Form.Teams[{teamIndex}].FormatGames")" @bind-Value="Form.Teams[teamIndex].FormatGames" class="form-control form-control-sm number" min="1" placeholder="1" aria-label="@($"{name} games side by side")" /></td>
+                                <td>
+                                    <InputSelect name="@($"Form.Teams[{teamIndex}].AutoAllocate")" @bind-Value="Form.Teams[teamIndex].AutoAllocate" class="form-select form-select-sm" aria-label="@($"{name} auto-allocate")">
+                                        <option value="">League's</option>
+                                        @* Built in a loop: the static renderer only marks the chosen option on options it builds. *@
+                                        @foreach (var (value, label) in AutoAllocateChoices)
+                                        {
+                                            <option value="@value">@label</option>
+                                        }
+                                    </InputSelect>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+
+        <p class="mt-4">
+            <button type="submit" class="btn btn-primary">Save</button>
+            <a class="btn btn-secondary" href="settings">Back</a>
+        </p>
+    </EditForm>
+}
+
+<style>
+    .allocation-table .number { width: 4.5rem; }
+    .allocation-table td, .allocation-table th { white-space: nowrap; }
+</style>
+
+@code {
+    private static readonly TeamSize[] Sizes = Enum.GetValues<TeamSize>();
+    private static readonly (string Value, string Label)[] AutoAllocateChoices = [("yes", "Yes"), ("no", "No")];
+
+    [SupplyParameterFromForm(FormName = "allocation")]
+    private PitchAllocationForm? Form { get; set; }
+
+    [SupplyParameterFromQuery]
+    private bool Saved { get; set; }
+
+    private Dictionary<Guid, string> pitchNames = [];
+    private Dictionary<Guid, string> teamNames = [];
+    private List<string> errors = [];
+    private bool suggested;
+    private bool posted;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await AllocationSettingsService.GetSettingsAsync();
+        var teams = await TeamService.GetTeamsAsync();
+        pitchNames = settings.Pitches.ToDictionary(p => p.PitchId, p => p.Name);
+        teamNames = teams.ToDictionary(t => t.Id, t => t.DisplayName);
+
+        posted = Form is not null;
+        if (Form is null)
+        {
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var history = await FixtureService.GetFixturesAsync(new FixtureQuery { From = AllocationRotation.SeasonStart(today), To = today });
+            Form = PitchAllocationForm.From(settings, teams, history, out suggested);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var settings = Form!.ToSettings([.. Form.Pitches.Select(p => p.PitchId)], out var labels);
+        var result = await AllocationSettingsService.SaveSettingsAsync(settings);
+        if (result.Succeeded)
+        {
+            NavigationManager.NavigateTo("settings/allocation?saved=true");
+            return;
+        }
+        errors = result.Status == ServiceStatus.Invalid
+            ? [.. result.Errors.SelectMany(e => e.Value.Select(message => $"{Label(e.Key, labels)}{message}"))]
+            : [result.Message ?? "The settings couldn't be saved."];
+    }
+
+    /// <summary>"AgeGroups[2].Duration" → "U9: ", using the names of the rows that were saved.</summary>
+    private string Label(string key, IReadOnlyDictionary<string, string> labels)
+    {
+        var row = key.Split('.')[0];
+        if (!labels.TryGetValue(row, out var label)) return "";
+        if (Guid.TryParse(label, out var id))
+            label = pitchNames.GetValueOrDefault(id) ?? teamNames.GetValueOrDefault(id) ?? label;
+        return $"{label}: ";
+    }
+
+    private int TeamOverrideCount => Form?.Teams.Count(t =>
+        t.PitchGuid is not null || t.KickOff is not null || t.FormatSize is not null || t.AutoAllocate is "yes" or "no") ?? 0;
+
+    private string PitchName(Guid id) => pitchNames.GetValueOrDefault(id) ?? "(removed pitch)";
+
+    private string TeamName(Guid id) => teamNames.GetValueOrDefault(id) ?? "(removed team)";
+
+    private string SunsetToday()
+    {
+        var sunset = Sunset.On(DateOnly.FromDateTime(DateTime.Today), Form!.Latitude, Form.Longitude);
+        return sunset is null ? "–" : sunset.Value.ToString("HH:mm");
+    }
+}
