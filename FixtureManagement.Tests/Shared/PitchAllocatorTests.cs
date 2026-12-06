@@ -1,0 +1,131 @@
+using FixtureManagement.Shared.Allocation;
+
+namespace FixtureManagement.Tests.Shared;
+
+public class PitchAllocatorTests
+{
+    private static readonly DateOnly Sun = new(2026, 12, 6);
+
+    private static readonly PitchRule Large3G = new()
+    {
+        PitchId = Guid.NewGuid(), Name = "Large 3G",
+        GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._5v5] = 4, [TeamSize._7v7] = 2, [TeamSize._9v9] = 1 },
+    };
+    private static readonly PitchRule Pitch2 = new()
+    {
+        PitchId = Guid.NewGuid(), Name = "Pitch 2", GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._9v9] = 1 },
+    };
+    private static readonly PitchRule Stadium = new()
+    {
+        PitchId = Guid.NewGuid(), Name = "Stadium", CanAllocate = false, GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._11v11] = 1 },
+    };
+
+    private static readonly AllocationSettings Settings = new()
+    {
+        Pitches = [Large3G, Pitch2, Stadium],
+        AgeGroups =
+        [
+            new() { AgeGroup = AgeGroup.U7, Pitches = [Large3G.PitchId] },
+            new() { AgeGroup = AgeGroup.U8, Pitches = [Large3G.PitchId], Format = new MatchFormat(TeamSize._5v5, 2) },
+            new() { AgeGroup = AgeGroup.U9, Pitches = [Large3G.PitchId] },
+            new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId, Large3G.PitchId] },
+            new() { AgeGroup = AgeGroup.Adult, Pitches = [Stadium.PitchId], Duration = TimeSpan.FromMinutes(120) },
+        ],
+    };
+
+    private static TeamSummaryDto Team(string name, AgeGroup ageGroup, League league = League.SouthBucksMini) =>
+        new() { Id = Guid.NewGuid(), Name = name, AgeGroup = ageGroup, League = league };
+
+    private static FixtureDto Home(TeamSummaryDto team, DateOnly? date = null, FixtureAllocationDto? allocation = null) => new()
+    {
+        Id = Guid.NewGuid(), TeamId = team.Id, Team = team, Date = date ?? Sun, IsHome = true,
+        Opponent = $"{team.Name} Rivals", FixtureType = FixtureType.League, Allocation = allocation,
+    };
+
+    private static AllocationResult Allocate(IReadOnlyList<FixtureDto> fixtures, IReadOnlyList<FixtureDto>? history = null,
+        AllocationSettings? settings = null) =>
+        PitchAllocator.Allocate(new AllocationInput { Fixtures = fixtures, History = history ?? [], Settings = settings ?? Settings });
+
+    private static string Slot(AllocationResult result, FixtureDto fixture)
+    {
+        var a = result.Allocated.Single(a => a.FixtureId == fixture.Id);
+        return $"{a.PitchName} {a.Start:HH:mm}";
+    }
+
+    [Fact]
+    public void Youngest_go_first_and_the_pitch_fills_back_to_back_from_half_past_nine()
+    {
+        var u11 = Home(Team("Owls", AgeGroup.U11));
+        var u9 = Home(Team("Bats", AgeGroup.U9));
+        var u7 = Home(Team("Ants", AgeGroup.U7));
+        var settings = Settings with { AgeGroups = [.. Settings.AgeGroups.Where(a => a.AgeGroup != AgeGroup.U11),
+            new() { AgeGroup = AgeGroup.U11, Pitches = [Large3G.PitchId] }] };      // all three on the 3G
+
+        var result = Allocate([u11, u9, u7], settings: settings);
+
+        // The U7 5v5 and U9 7v7 share the 3G (¼ + ½); the U11 9v9 needs all of it, so it waits for them.
+        Assert.Equal("Large 3G 09:30", Slot(result, u7));
+        Assert.Equal("Large 3G 09:30", Slot(result, u9));
+        Assert.Equal("Large 3G 11:00", Slot(result, u11));
+    }
+
+    [Fact]
+    public void Four_5v5_games_share_the_3G_and_a_U8_double_takes_two_of_the_spaces()
+    {
+        var u7s = Enumerable.Range(1, 3).Select(i => Home(Team($"U7 {i}", AgeGroup.U7))).ToList();
+        var u8 = Home(Team("Doubles", AgeGroup.U8));                                   // 5v5 × 2
+
+        var result = Allocate([.. u7s, u8]);
+
+        // 3 U7 games fill three quarters at 09:30; the U8 double needs two quarters, so it waits.
+        Assert.All(u7s, f => Assert.Equal("Large 3G 09:30", Slot(result, f)));
+        Assert.Equal("Large 3G 11:00", Slot(result, u8));
+    }
+
+    [Fact]
+    public void Games_go_as_early_as_possible_on_any_of_their_pitches_and_the_preferred_pitch_wins_a_tie()
+    {
+        var first = Home(Team("Owls", AgeGroup.U11));
+        var second = Home(Team("Rooks", AgeGroup.U11));
+
+        var result = Allocate([first, second]);
+
+        // Both pitches are free at 09:30, so Owls get Pitch 2 (preferred). Pitch 2 holds one 9v9, so Rooks go on the
+        // 3G at 09:30 rather than waiting for Pitch 2 at 11:00.
+        Assert.Equal("Pitch 2 09:30", Slot(result, first));
+        Assert.Equal("Large 3G 09:30", Slot(result, second));
+    }
+
+    [Fact]
+    public void The_stadium_is_never_allocated()
+    {
+        var men = Home(Team("Men A", AgeGroup.Adult));
+
+        var result = Allocate([men]);
+
+        Assert.Empty(result.Allocated);
+        Assert.Equal("No pitch set up for Adult", Assert.Single(result.NotAllocated).Reason);
+    }
+
+    [Fact]
+    public void The_team_late_last_week_is_not_last_this_week()
+    {
+        var ants = Team("Ants", AgeGroup.U9);
+        var bees = Team("Bees", AgeGroup.U9);
+        var cats = Team("Cats", AgeGroup.U9);
+        var lastWeek = Sun.AddDays(-7);
+        FixtureDto Confirmed(TeamSummaryDto team, TimeOnly start) => Home(team, lastWeek,
+            new FixtureAllocationDto { PitchId = Large3G.PitchId, Start = start, Duration = TimeSpan.FromMinutes(90), IsConfirmed = true });
+        // Last week: Ants and Bees at 09:30, Cats last at 11:00.
+        var history = new[] { Confirmed(ants, new(9, 30)), Confirmed(bees, new(9, 30)), Confirmed(cats, new(11, 0)) };
+        var fixtures = new[] { Home(cats), Home(ants), Home(bees) };
+
+        var result = Allocate(fixtures, history);
+
+        // The 3G holds two 7v7s at once. Cats (late last week) go first; Ants and Bees have never been late, so one of
+        // them goes last – Bees, as ties are settled by name so the answer never changes.
+        Assert.Equal("Large 3G 09:30", Slot(result, fixtures[0]));
+        Assert.Equal("Large 3G 09:30", Slot(result, fixtures[1]));
+        Assert.Equal("Large 3G 11:00", Slot(result, fixtures[2]));
+    }
+}
