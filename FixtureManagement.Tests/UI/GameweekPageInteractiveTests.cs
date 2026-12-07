@@ -214,4 +214,49 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
         Assert.DoesNotContain(row.QuerySelectorAll("a"), a => (a.GetAttribute("href") ?? "").StartsWith("fixtures/edit"));
         Assert.Equal("Download 0", page.Find("button[value='Download']").TextContent.Trim());                 // bulk download respects the decision
     }
+
+    [Fact]
+    public async Task Allocate_this_week_saves_unconfirmed_allocations_and_says_what_it_did()
+    {
+        var main = new FixtureManagement.Shared.Allocation.PitchRule
+        {
+            PitchId = Guid.NewGuid(), Name = "Main",
+            GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._9v9] = 1, [TeamSize._11v11] = 1 },
+        };
+        same.Team = new TeamSummaryDto { Id = lions.Id, Name = lions.Name, AgeGroup = lions.AgeGroup, League = lions.League };
+        AllocationSettings.GetSettingsAsync(Arg.Any<CancellationToken>()).Returns(new FixtureManagement.Shared.Allocation.AllocationSettings
+        {
+            Pitches = [main],
+            AgeGroups = [new() { AgeGroup = AgeGroup.U13, Pitches = [main.PitchId] }],
+        });
+        Fixtures.SetAllocationAsync(Arg.Any<Guid>(), Arg.Any<FixtureAllocationDto>(), Arg.Any<CancellationToken>())
+            .Returns(call => ServiceResult<FixtureAllocationDto>.Success(call.Arg<FixtureAllocationDto>()));
+        var page = await RenderLoadedAsync();
+
+        await page.Find("button[value='Allocate']").ClickAsync(new());
+
+        await Fixtures.Received(1).SetAllocationAsync(same.Id,
+            Arg.Is<FixtureAllocationDto>(a => a.PitchId == main.PitchId && a.Start == new TimeOnly(9, 30) && !a.IsConfirmed), Arg.Any<CancellationToken>());
+        await Fixtures.DidNotReceive().SetAllocationAsync(droppedAllocated.Id, Arg.Any<FixtureAllocationDto>(), Arg.Any<CancellationToken>());
+        Assert.Contains("Allocated 1 fixture (unconfirmed)", page.Markup);
+    }
+
+    [Fact]
+    public async Task Clear_allocations_asks_first_then_removes_the_weeks_unconfirmed_allocations()
+    {
+        Fixtures.RemoveAllocationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(true);
+        var page = await RenderLoadedAsync();
+        Assert.Contains("Clear allocations 1", page.Find("button[value='Clear']").TextContent);
+
+        await page.Find("button[value='Clear']").ClickAsync(new());
+
+        Assert.Contains("Remove the 1 unconfirmed allocation this week?", page.Markup);
+        await Fixtures.DidNotReceive().RemoveAllocationAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+
+        await page.Find("button[value='ClearConfirmed']").ClickAsync(new());
+
+        await Fixtures.Received(1).RemoveAllocationAsync(droppedAllocated.Id, Arg.Any<CancellationToken>());
+        Assert.Contains("Removed 1 unconfirmed allocation.", page.Markup);
+        Assert.DoesNotContain("Remove the 1 unconfirmed allocation this week?", page.Markup);
+    }
 }

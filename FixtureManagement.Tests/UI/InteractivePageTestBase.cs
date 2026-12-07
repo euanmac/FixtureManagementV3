@@ -20,6 +20,7 @@ public abstract class InteractivePageTestBase : BunitContext
     protected IBookingService Bookings { get; } = Substitute.For<IBookingService>();
     protected IFullTimeService FullTime { get; } = Substitute.For<IFullTimeService>();
     protected IReconciliationService Reconciliation { get; } = Substitute.For<IReconciliationService>();
+    protected IAllocationSettingsService AllocationSettings { get; } = Substitute.For<IAllocationSettingsService>();
 
     /// <summary>Signed in by default; call Auth.SetNotAuthorized() to test the signed-out view.</summary>
     protected BunitAuthorizationContext Auth { get; }
@@ -35,6 +36,7 @@ public abstract class InteractivePageTestBase : BunitContext
         Services.AddSingleton(Bookings);
         Services.AddSingleton(FullTime);
         Services.AddSingleton(Reconciliation);
+        Services.AddSingleton(AllocationSettings);
 
         // Order matters: AddAuthorization registers services; the two settings after it resolve some.
         Auth = AddAuthorization();
@@ -48,6 +50,7 @@ public abstract class InteractivePageTestBase : BunitContext
         Pitches.GetPitchesAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<PitchDto>());
         Fixtures.GetFixturesAsync(Arg.Any<FixtureQuery?>(), Arg.Any<CancellationToken>()).Returns(Array.Empty<FixtureDto>());
         Bookings.GetBookingsAsync(Arg.Any<CancellationToken>()).Returns(Array.Empty<BookingDto>());
+        AllocationSettings.GetSettingsAsync(Arg.Any<CancellationToken>()).Returns(new FixtureManagement.Shared.Allocation.AllocationSettings());
     }
 
     /// <summary>Sets the page's URL (and so its [SupplyParameterFromQuery] values) before rendering.</summary>
