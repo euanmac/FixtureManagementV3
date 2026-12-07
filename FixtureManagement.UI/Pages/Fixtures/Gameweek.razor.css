@@ -187,3 +187,88 @@
   .status-cell i {
     vertical-align: -3px;
   }
+
+.filter-label {
+    min-width: 6.5rem;
+}
+
+/* Columns are percentages (the same in every section, so they line up) and shrink together; below the minimum
+   width the table scrolls sideways (the .table-responsive wrapper) rather than crushing the small columns. */
+.section-table {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 40rem;
+    margin: 0.25rem 0 0.75rem;
+}
+
+.section-table td {
+    vertical-align: top;
+}
+
+.section-table .btn {
+    line-height: 1;
+}
+
+.section-table td {
+    overflow-wrap: anywhere;
+}
+
+/* ---- Sections: the look of Review FullTime's team sections (copied – scoped styles don't cross pages) ---- */
+
+.gw-section {
+    margin-top: 0.4rem;
+}
+
+/* A light grey bar with rounded corners, darker on hover; name and badges on one line. */
+.section-summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    cursor: pointer;
+    padding: 0.4rem 0.6rem;
+    border-radius: 0.375rem;
+    background-color: rgba(122, 119, 119, 0.12);
+}
+
+.section-summary:hover {
+    background-color: rgba(122, 119, 119, 0.2);
+}
+
+/* The browser's own triangle is hidden; a ▸ arrow turns to point down when the section is open. */
+.section-summary::-webkit-details-marker {
+    display: none;
+}
+
+.section-summary::before {
+    content: "\25B8";               /* ▸ */
+    display: inline-block;
+    width: 1em;
+    transition: transform 0.15s;
+}
+
+details[open] > .section-summary::before {
+    transform: rotate(90deg);
+}
+
+.section-name {
+    font-weight: 600;
+}
+
+/* Row buttons: grey icon buttons, sized close to the icon (Bootstrap's small button padding is roomy for one icon). */
+.section-table .row-btn {
+    padding: 0.1rem 0.25rem;
+    line-height: 1;
+}
+
+/* The buttons sit in a flex row 2px apart; a row's FullTime-choice form doesn't break the row. */
+.row-buttons {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+}
+
+.row-buttons ::deep form {
+    display: contents;
+}

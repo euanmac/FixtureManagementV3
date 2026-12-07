@@ -45,7 +45,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
                 new ReconciliationItem { Kind = DifferenceKind.DateMoved, Team = lions, App = movedIn, Source = Src("Moved FC", true) },
             ],
         });
-        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}");
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&view=list");
     }
 
     private SourceFixture Src(string opponent, bool home, FixtureType type = FixtureType.League) =>
@@ -54,7 +54,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
     private async Task<IRenderedComponent<Gameweek>> RenderLoadedAsync()
     {
         var page = Render<Gameweek>();
-        await page.WaitForStateAsync(() => !page.Find("button[value='Update']").HasAttribute("disabled"), TimeSpan.FromSeconds(5));
+        await page.WaitForStateAsync(() => !page.Find("button[value='Allocate']").HasAttribute("disabled"), TimeSpan.FromSeconds(5));
         return page;
     }
 
@@ -107,7 +107,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
     public async Task Delete_unmatched_counts_and_deletes_only_unallocated_fixtures_not_on_FullTime()
     {
         var page = await RenderLoadedAsync();
-        Assert.Equal("Delete Unmatched 1", page.Find("button[value='Delete']").TextContent.Trim());   // not the allocated one
+        Assert.Equal("Delete unmatched 1", page.Find("button[value='Delete']").TextContent.Trim());   // not the allocated one
 
         await page.Find("button[value='Delete']").ClickAsync(new());
 
@@ -150,13 +150,13 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
     [Fact]
     public async Task Home_shows_only_home_fixtures_and_the_bulk_buttons_act_on_those_only()
     {
-        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&venue=home");
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&view=list&venue=home");
 
         var page = await RenderLoadedAsync();
 
         Assert.Equal(["Same FC", "Booked FC", "Moved FC"], Opponents(page));
         Assert.Equal("Download 0", page.Find("button[value='Download']").TextContent.Trim());       // New FC is away
-        Assert.Equal("Delete Unmatched 0", page.Find("button[value='Delete']").TextContent.Trim()); // Dropped FC is away
+        Assert.Equal("Delete unmatched 0", page.Find("button[value='Delete']").TextContent.Trim()); // Dropped FC is away
         var home = page.FindAll("a").Single(a => a.TextContent.Contains("Home"));
         Assert.Equal("true", home.GetAttribute("aria-current"));
         Assert.DoesNotContain("venue=", home.GetAttribute("href"));                                // clicking it again clears it
@@ -168,7 +168,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
     [Fact]
     public async Task Not_confirmed_shows_unconfirmed_allocations_and_Confirm_confirms_just_those()
     {
-        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&alloc=unconfirmed");
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&view=list&alloc=unconfirmed");
 
         var page = await RenderLoadedAsync();
 
@@ -186,11 +186,11 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
         Teams.GetTeamsAsync(Arg.Any<CancellationToken>()).Returns([lions, bears]);
 
         var all = await RenderLoadedAsync();
-        Assert.Contains(all.FindAll("tbody a"), a => a.TextContent == bears.DisplayName);
+        Assert.Contains(all.FindAll("tbody a"), a => a.GetAttribute("title") == bears.DisplayName);
 
-        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&day=Sunday");
+        GoTo($"gameweek?matchday={Sunday:dd-MMM-yyyy}&view=list&day=Sunday");
         var sunday = await RenderLoadedAsync();
-        Assert.DoesNotContain(sunday.FindAll("tbody a"), a => a.TextContent == bears.DisplayName);
+        Assert.DoesNotContain(sunday.FindAll("tbody a"), a => a.GetAttribute("title") == bears.DisplayName);
         Assert.Equal(5, Opponents(sunday).Count);
     }
 
@@ -210,7 +210,7 @@ public class GameweekPageInteractiveTests : InteractivePageTestBase
 
         var row = page.FindAll("tbody tr").Single(r => r.TextContent.Contains("Not Wanted FC"));
         Assert.Contains("Accepted", row.QuerySelector("i")!.GetAttribute("title"));
-        Assert.NotNull(row.QuerySelector("i.bi-cloud-arrow-down"));                                           // per-row download
+        Assert.NotNull(row.QuerySelector("button[name='RowAction'][value$='|UseSource']"));                    // per-row "add it"
         Assert.DoesNotContain(row.QuerySelectorAll("a"), a => (a.GetAttribute("href") ?? "").StartsWith("fixtures/edit"));
         Assert.Equal("Download 0", page.Find("button[value='Download']").TextContent.Trim());                 // bulk download respects the decision
     }

@@ -1,10 +1,17 @@
 ﻿@page "/gameweek"
+@page "/gameweek/sections"
 @preservewhitespace true
 @using System.ComponentModel.DataAnnotations
 @using FixtureManagement.Shared.Reconciliation
 @using FixtureManagement.Shared.Allocation
-@* Compares the week with the latest FullTime upload (sent by the browser extension), using the same reconciliation as
-   Review FullTime – no FullTime requests here. The previous version, which fetched FullTime live, is /gameweek/live. *@
+@* The week compared with the latest FullTime / JPL upload (sent by the browser extension) – no FullTime requests here;
+   the old live-fetch version is /gameweek/live. Two views (signed in: a View toggle, grouped by default):
+   - Grouped: collapsible sections – Issues (FullTime / JPL differences, and allocation problems: existing allocations
+     breaking a rule, or fixtures the allocator can't place), Ready to allocate, Allocated, No pitch required. The
+     Venue and Allocation filters are hidden (and not applied): the sections do their job.
+   - List: every team's fixtures in one table, in team order, with all filters (the only view when signed out).
+   On each load the existing allocations are checked against the rules (nothing is allocated or saved); fixtures
+   "Allocate this week" couldn't place join Issues after it runs. /gameweek/sections is kept as an address. *@
 
 @inject IFixtureService FixtureService
 @inject ITeamService TeamService
@@ -21,22 +28,25 @@
 <hr>
 @if (week is not null)
 {
-    @if (week.Upload is null)
-    {
-        <div class="alert alert-info py-2">
-            Nothing has been fetched from FullTime or the JPL yet, so fixtures aren't compared. Use the Fixture Manager
-            browser extension: open a FullTime page, then click <strong>Send fixtures</strong>.
-        </div>
-    }
-    else
-    {
-        <p class="text-muted small mb-2">
-            Compared with the FullTime / JPL fetch of @week.Upload.UploadedAt.ToLocalTime().ToString("ddd d MMM HH:mm") by @week.Upload.UploadedBy.
-            @if (isAuthenticated)
-            {
-                <a href="fixtures/review">Review all differences</a>
-            }
-        </p>
+    @if (isAuthenticated) {
+        
+        @if (week.Upload is null)
+        {
+            <div class="alert alert-info py-2">
+                Nothing has been fetched from FullTime or the JPL yet, so fixtures aren't compared. Use the Fixture Manager
+                browser extension: open a FullTime page, then click <strong>Send fixtures</strong>.
+            </div>
+        }
+        else
+        {
+            <p class="text-muted small mb-2">
+                Compared with the FullTime / JPL fetch of @week.Upload.UploadedAt.ToLocalTime().ToString("ddd d MMM HH:mm") by @week.Upload.UploadedBy.
+                @if (isAuthenticated)
+                {
+                    <a href="fixtures/review">Review all differences</a>
+                }
+            </p>
+        }
     }
 }
 @* <div class="container"> *@
@@ -45,6 +55,11 @@
             <h3>@(gameWeekStart.ToString("dddd, d MMMM yyyy")) to @(gameWeekEnd.ToString("dddd, d MMMM yyyy"))</h3>
         </div>
         <div class="col text-end">
+                @* The Schedule (calendar by pitch) is a website page; the app doesn't have it. *@
+                @if (!RendererInfo.IsInteractive)
+                {
+                    <a class="btn btn-secondary" href="@($"schedule?date={gameWeekStart.AddDays(5):yyyy-MM-dd}")" title="The Schedule for Saturday @gameWeekStart.AddDays(5).ToString("d MMMM")">schedule</a>
+                }
                 <a class="btn btn-secondary" href="@WeekUrl(null)" data-enhance-nav="false">today</a>
                 <div class="btn-group">
                     <a class="btn btn-dark" aria-label="prevSat" href="@WeekUrl(gameWeekStart.AddDays(-7))" data-enhance-nav="false">
@@ -56,43 +71,44 @@
                 </div>
         </div>
     </div>
-    @if (isAuthenticated) 
-    {
-        <div class="row my-2 g-1">
-            <div class="col-auto">
-                <EditForm OnSubmit="FixturesAction" FormName="Action" Model="fixtureRecResults" enhance>
-                    @* <input type="hidden" name="DownloadFixtures"  @value="DownloadFixtures" /> *@
-                    @* Static site: the pressed button's name/value is posted as FormAction. Interactive (desktop): the click records it. *@
-                    <button type="submit" class="btn btn-primary" disabled="@(buttonsDisabled || (downloadCount == 0))" name="FormAction" value="@Action.Download" @onclick="() => clickedAction = Action.Download">Download @(downloadCount)</button>
-                    <button type="submit" class="btn btn-primary" disabled="@(buttonsDisabled || (unconfirmedCount == 0))" name="FormAction" value="@Action.Confirm" @onclick="() => clickedAction = Action.Confirm">Confirm @(unconfirmedCount)</button>
-                    <button type="submit" class="btn btn-primary" disabled="@(buttonsDisabled || (unmatchedCount ==0))" name="FormAction" value="@Action.Delete" @onclick="() => clickedAction = Action.Delete">Delete Unmatched @(unmatchedCount)</button>
-                    <button type="submit" class="btn btn-primary" disabled="@buttonsDisabled" name="FormAction" value="@Action.Update" @onclick="() => clickedAction = Action.Update">Update</button>
-                    @* Allocation always works on the whole week, whatever the filters show. *@
-                    <button type="submit" class="btn btn-success ms-2" disabled="@buttonsDisabled" name="FormAction" value="@Action.Allocate" @onclick="() => clickedAction = Action.Allocate"
-                            title="Give every home fixture this week without a pitch one (unconfirmed)">Allocate this week</button>
-                    <button type="submit" class="btn btn-danger" disabled="@(buttonsDisabled || weekUnconfirmedCount == 0)" name="FormAction" value="@Action.Clear" @onclick="() => clickedAction = Action.Clear"
-                            title="Remove this week's unconfirmed allocations">Clear allocations @(weekUnconfirmedCount)</button>
-
-                    @if (confirmingClear)
-                    {
-                        <div class="alert alert-warning mt-2 mb-0" role="alert">
-                            Remove the @(weekUnconfirmedCount) unconfirmed allocation@(weekUnconfirmedCount == 1 ? "" : "s") this week? Confirmed ones stay.
-                            <button type="submit" class="btn btn-danger btn-sm ms-2" name="FormAction" value="@Action.ClearConfirmed" @onclick="() => clickedAction = Action.ClearConfirmed">Yes, clear them</button>
-                            <button type="submit" class="btn btn-secondary btn-sm" name="FormAction" value="@Action.Update" @onclick="() => clickedAction = Action.Update">Cancel</button>
-                        </div>
-                    }
-
-                </EditForm>
-            </div>
-        
-        @* <div class="col">
-            @if (isAuthenticated) {            
-                @((TimeOnly.FromDateTime(DateTime.Now) - start).TotalMilliseconds)                
-            }
-        </div> *@
-        </div>
-    }
 @* </div> *@
+    @if (isAuthenticated)
+    {
+        @* Filled buttons, in their colours (green allocate, red clear). The fixture buttons act on
+           the fixtures shown; Allocate / Clear always on the whole week. *@
+        <EditForm OnSubmit="FixturesAction" FormName="Action" Model="fixtureRecResults" enhance>
+            <div class="d-flex flex-wrap align-items-center gap-1 mb-1 mt-2">
+                @* The view: a two-part control (the current one filled), so it reads as a choice, not an action. Links,
+                   so it works on the website and in the app. A divider separates it from the actions. *@
+                <div class="btn-group btn-group-sm" role="group" aria-label="View">
+                    <a class="btn @(grouped ? "btn-secondary" : "btn-outline-secondary")" href="@ViewUrl(grouped: true)" aria-current="@(grouped ? "true" : null)"
+                       title="Group fixtures into Issues / Ready to allocate / Allocated / No pitch required">Grouped</a>
+                    <a class="btn @(grouped ? "btn-outline-secondary" : "btn-secondary")" href="@ViewUrl(grouped: false)" aria-current="@(grouped ? null : "true")"
+                       title="One list of every team's fixtures, with all filters">List</a>
+                </div>
+                <div class="vr mx-1"></div>
+                <button type="submit" class="btn btn-sm btn-primary" disabled="@(buttonsDisabled || (downloadCount == 0))" name="FormAction" value="@Action.Download" @onclick="() => clickedAction = Action.Download"
+                        title="Add the FullTime / JPL fixtures that aren't in the app">Download <span class="badge ms-1 text-bg-light">@downloadCount</span></button>
+                <button type="submit" class="btn btn-sm btn-primary" disabled="@(buttonsDisabled || (unconfirmedCount == 0))" name="FormAction" value="@Action.Confirm" @onclick="() => clickedAction = Action.Confirm"
+                        title="Confirm the unconfirmed allocations shown">Confirm <span class="badge ms-1 text-bg-light">@unconfirmedCount</span></button>
+                <button type="submit" class="btn btn-sm btn-primary" disabled="@(buttonsDisabled || (unmatchedCount == 0))" name="FormAction" value="@Action.Delete" @onclick="() => clickedAction = Action.Delete"
+                        title="Delete the fixtures shown that aren't on FullTime / JPL and have no pitch">Delete unmatched <span class="badge ms-1 text-bg-light">@unmatchedCount</span></button>
+                <button type="submit" class="btn btn-sm btn-success ms-2" disabled="@buttonsDisabled" name="FormAction" value="@Action.Allocate" @onclick="() => clickedAction = Action.Allocate"
+                        title="Give every home fixture this week without a pitch one (unconfirmed)">Allocate this week <span class="badge ms-1 text-bg-light">@readyCount</span></button>
+                <button type="submit" class="btn btn-sm btn-danger" disabled="@(buttonsDisabled || weekUnconfirmedCount == 0)" name="FormAction" value="@Action.Clear" @onclick="() => clickedAction = Action.Clear"
+                        title="Remove this week's unconfirmed allocations">Clear allocations <span class="badge ms-1 text-bg-light">@weekUnconfirmedCount</span></button>
+            </div>
+            @if (confirmingClear)
+            {
+                <div class="alert alert-warning mt-2 mb-0" role="alert">
+                    Remove the @(weekUnconfirmedCount) unconfirmed allocation@(weekUnconfirmedCount == 1 ? "" : "s") this week? Confirmed ones stay.
+                    <button type="submit" class="btn btn-danger btn-sm ms-2" name="FormAction" value="@Action.ClearConfirmed" @onclick="() => clickedAction = Action.ClearConfirmed">Yes, clear them</button>
+                    <button type="submit" class="btn btn-secondary btn-sm" name="FormAction" value="@Action.Update" @onclick="() => clickedAction = Action.Update">Cancel</button>
+                </div>
+            }
+        </EditForm>
+    }
+    <hr/>
     @if (allocationResult is not null)
     {
         <div class="alert @(allocationResult.NotAllocated.Count > 0 ? "alert-warning" : "alert-success") py-2" role="status">
@@ -127,170 +143,98 @@
     @* Filters: toggle buttons that put the choice in the address, as on Review FullTime. The bulk buttons above act on
        the fixtures shown. *@
     <div class="mb-2">
-        <FilterRow Label="Venue" Options="VenueFilterOptions()" />
+        @if (!grouped)
+        {
+            <FilterRow Label="Venue" Options="VenueFilterOptions()" />
+        }
         <FilterRow Label="League" Options="LeagueFilterOptions()" />
         <FilterRow Label="Day" Options="DayFilterOptions()" />
-        <FilterRow Label="Allocation" Options="AllocationFilterOptions()" />
+        @if (!grouped)
+        {
+            <FilterRow Label="Allocation" Options="AllocationFilterOptions()" />
+        }
         @if (IsFiltered)
         {
             <a class="small" href="@ShowAllUrl">Show all</a>
         }
     </div>
-    <table class="table table-sm table-stripedx quickgrid">
-        <thead>
-            <tr>
-                <th>
-                    Team
-                </th>
-                <th>
-                    Date
-                </th>
-                <th>
-                    Status
-                </th>
-                <th>
-                    Venue
-                </th>
-                <th>
-                    Type
-                </th>
-                <th>
-                    Opponent
-                </th>
-                <th>
-                    Pitch
-                </th>
-                <th>
-                    Start
-                </th>
-                <th>
-                    Confirmed
-                </th>
-                @if (isAuthenticated)
-                {
-                    <th></th>
-                }
-            </tr>
-        </thead>
-        <tbody>
-            @{stripe = false;}
-            @foreach (var (team, rows) in VisibleResults)
-            {
-                var rowColour = stripe ? bgTableBgStriped : bgTableBg;
-                var newRow = true;
-                stripe = !stripe;
-                @foreach (var item in rows)
-                {
-                    <tr>
-                        <td style="@($"background-color: var({rowColour})")">
-                            @*@Html.DisplayFor(modelItem => item.GroupDescription)*@
-                            @if (newRow)
-                            {
-                                <a href="@($"teams/details?id={team.Id}")">@team.DisplayName</a>
-                            }
-                        </td>
-                        <td style="@($"background-color: var({rowColour})")">
-                            @item.MatchDate.ToShortDateString()
-                        </td>
-                        @* Top-aligned, so the icon lines up with the first line of a row that has a note. *@
-                        <td class="text-center align-top status-cell" style="@($"background-color: var({rowColour})")">
-                            <i class="@StatusIcon(item)" title="@StatusTitle(item)"></i>
-                        </td>
-                        @if (item.RecStatus != FixtureRecMatchType.noFixture && item.RecStatus != FixtureRecMatchType.pending && item.RecStatus != FixtureRecMatchType.unknownTeam)
-                        {
-                            <td style="@($"background-color: var({rowColour})")">
-                                @item.Venue
-                            </td>
-                            <td style="@($"background-color: var({rowColour})")">
-                                @item.FixtureType
-                            </td>
-                            <td style="@($"background-color: var({rowColour})")">
-                                @item.Opponent
-                                @if (item.Note.Length > 0)
-                                {
-                                    <div class="small text-muted">@item.Note</div>
-                                }
-                            </td>
-                            @if (item.IsAllocated)
-                            {
-                                <td style="@($"background-color: var({rowColour})")">
-                                    @item.Pitch
-                                </td>
-                                <td style="@($"background-color: var({rowColour})")">
-                                    @(item.Start.ToShortTimeString())
-                                </td>
-                                <td style="@($"background-color: var({rowColour})")">
-                                    @(item.IsAllocated && item.IsConfirmed ? "Yes" : "No")
-                                </td>
-                            }
-                            else
-                            {
-                                <td style="@($"background-color: var({rowColour})")"/>
-                                <td style="@($"background-color: var({rowColour})")"/>
-                                <td style="@($"background-color: var({rowColour})")"/>
-                            }
-                        }
-                        else
-                        {
-                            <td style="@($"background-color: var({rowColour})")"/>
-                            <td style="@($"background-color: var({rowColour})")"/>
-                            <td style="@($"background-color: var({rowColour})")"/>
-                            <td style="@($"background-color: var({rowColour})")"/>
-                            <td style="@($"background-color: var({rowColour})")"/>
-                            <td style="@($"background-color: var({rowColour})")"/>
-                        }
 
-                        @if (isAuthenticated)
-                        {
-                            <td style="@($"background-color: var({rowColour})")">
-
-                                @* Download: FullTime-only fixtures, and ones someone chose not to add (accepted) – still possible one by one. *@
-                                @if (item.RecStatus == FixtureRecMatchType.fullTimeUnmatched || (item.RecStatus == FixtureRecMatchType.fullTimeAccepted && item.FromSource))
-                                {
-                                    <EditForm method="post" Model="item" OnSubmit="DownloadFixture" FormName="@(item.Id.ToString())" Enhance>
-                                        <input type="hidden" name="downloadFixture.Id" value="@item.Id" />
-                                        <input type="hidden" name="downloadFixture.Date" value="@item.MatchDate.ToString("yyyy-MM-dd")" />
-                                        @* ToString() matters: Blazor drops/empties bool attribute values, which would post IsHome as blank. *@
-                                        <input type="hidden" name="downloadFixture.IsHome" value="@((item.Venue == "H").ToString())" />
-                                        <input type="hidden" name="downloadFixture.Opponent" value="@item.Opponent" />
-                                        <input type="hidden" name="downloadFixture.FixtureType" value="@item.FixtureType" />
-                                        <input type="hidden" name="downloadFixture.TeamId" value="@team.Id" />
-                                        @* <button type="submit" class="btn btn-link">
-                                            <i class="bi bi-cloud-arrow-down"></i>
-                                        </button>s *@
-                                        <button type="submit" style="border: none; background-color: transparent" class="btn-link" @onclick="() => clickedRow = item">
-                                            <i class ="bi bi-cloud-arrow-down"/>
-                                        </button>
-                                    </EditForm>
-                                }
-                                @if (item.Id != Guid.Empty && !item.FromSource && item.RecStatus != FixtureRecMatchType.fullTimeUnmatched && item.RecStatus != FixtureRecMatchType.noFixture && item.RecStatus != FixtureRecMatchType.pending && item.RecStatus != FixtureRecMatchType.unknownTeam)
-                                {
-
-
-                                    <a href="@(ActionURL("edit", item.Id))"><Icon Type="Icon.IconType.Edit"/></a>
-                                    <a href="@(ActionURL("delete", item.Id))"><Icon Type="Icon.IconType.Delete"/></a>        
-                                    @if (item.CanAllocate) {
-                                        <a href="@(ActionURL("allocate", item.Id))"><Icon Type="Icon.IconType.Schedule"/></a>
-                                    }
-                                    @if (item.IsAllocated)
-                                    {
-                                        @*Hidden fields for bulk confirmation*@
-                                        <input type="hidden" name="ConfirmAllocations.Index" value="@item.AllocationId" />
-                                        <input type="hidden" name="ConfirmAllocations[@item.AllocationId]" value="@item.AllocationId" />
-                                    }
- 
-                                }
-
-                                @*|*@
-                                @*<a asp-page="./Delete" asp-route-id="@item.Team.Id"><i class="bi bi-trash"></i></a>*@
-                            </td>
-                        }
-                        @{newRow = false;}
-                    </tr>
-                }
+    @if (!grouped)
+    {
+        @* List: every team in the usual order, incl. "no fixture this week" rows, as the old page. *@
+        @SectionTable(ListRows())
+    }
+    else
+    {
+        var sections = SectionRows();
+    @* Section headers styled as on Review FullTime: a light grey bar with an arrow, the name in bold and badges. *@
+    <details class="gw-section mt-3" open="@(sections[Section.Issues].Count > 0)" id="issues">
+        <summary class="section-summary">
+            <span class="section-name">Issues</span>
+            <span class="badge @(sections[Section.Issues].Count > 0 ? "text-bg-warning" : "text-bg-success")">@(sections[Section.Issues].Count > 0 ? $"{sections[Section.Issues].Count} to sort out" : "None")</span>
+        </summary>
+        @if (sections[Section.Issues].Count == 0)
+        {
+            <p class="text-muted small my-2">Nothing to sort out.</p>
+        }
+        else
+        {
+            @SectionTable(sections[Section.Issues])
+        }
+    </details>
+    <details class="gw-section" open id="ready">
+        <summary class="section-summary">
+            <span class="section-name">Ready to allocate</span>
+            <span class="badge text-bg-secondary">@sections[Section.Ready].Count</span>
+        </summary>
+        @if (sections[Section.Ready].Count == 0)
+        {
+            <p class="text-muted small my-2">No home fixtures waiting for a pitch.</p>
+        }
+        else
+        {
+            @SectionTable(sections[Section.Ready])
+        }
+    </details>
+    <details class="gw-section" id="allocated">
+        <summary class="section-summary">
+            <span class="section-name">Allocated</span>
+            @{
+                var toConfirm = sections[Section.Allocated].Count(r => !r.Row.IsConfirmed);
+                var confirmed = sections[Section.Allocated].Count - toConfirm;
             }
-        </tbody>
-    </table>
+            @* Yellow: still to confirm; green: confirmed. A count of none isn't shown (just the grey 0 when empty). *@
+            @if (toConfirm > 0)
+            {
+                <span class="badge text-bg-warning">@toConfirm to confirm</span>
+            }
+            @if (confirmed > 0)
+            {
+                <span class="badge text-bg-success">@confirmed confirmed</span>
+            }
+            @if (sections[Section.Allocated].Count == 0)
+            {
+                <span class="badge text-bg-secondary">0</span>
+            }
+            <span class="small text-muted">home fixtures with a pitch and nothing wrong</span>
+        </summary>
+        @if (sections[Section.Allocated].Count > 0)
+        {
+            @SectionTable(sections[Section.Allocated])
+        }
+    </details>
+    <details class="gw-section" id="nopitch">
+        <summary class="section-summary">
+            <span class="section-name">No pitch required</span>
+            <span class="badge text-bg-secondary">@sections[Section.NoPitch].Count</span>
+            <span class="small text-muted">away fixtures, and home fixtures postponed or cancelled</span>
+        </summary>
+        @if (sections[Section.NoPitch].Count > 0)
+        {
+            @SectionTable(sections[Section.NoPitch])
+        }
+    </details>
+    }
 
 
 @code {
@@ -327,9 +271,6 @@
     private TeamReconiliationRow? clickedRow;
 
     private bool isAuthenticated = false;
-    private bool stripe = false;
-    private string bgTableBg = "--bs-table-bg";
-    private string bgTableBgStriped = "--bs-table-striped-bg";
     private bool buttonsDisabled = true;
     private int downloadCount => VisibleRows.Count(f => f.RecStatus == FixtureRecMatchType.fullTimeUnmatched);
     private int unconfirmedCount => VisibleRows.Count(f => f.IsAllocated && !f.IsConfirmed);
@@ -361,10 +302,12 @@
     protected override async Task OnParametersSetAsync()
     {
         static HashSet<string> Set(string[]? values) => (values ?? []).Where(v => !string.IsNullOrEmpty(v)).ToHashSet();
-        filterVenue = Set(Venue);
+        grouped = isAuthenticated && View != ListView;
+        // Grouped: the sections replace the Venue and Allocation filters, which are hidden – so not applied either.
+        filterVenue = grouped ? [] : Set(Venue);
         filterLeague = Set(League);
         filterDay = Set(Day);
-        filterAllocation = Set(Allocation);
+        filterAllocation = grouped ? [] : Set(Allocation);
 
         var day = matchDay ?? DateOnly.FromDateTime(DateTime.Now);
         if (loadedDay != day)
@@ -395,6 +338,8 @@
         var teams = await TeamService.GetTeamsAsync();
         week = await ReconciliationService.GetWeekAsync(Source, gameWeekStart, gameWeekEnd);
         fixtureRecResults = GameweekRows.Build(teams, gameWeekStart, gameWeekEnd, fixtures, week);
+        // Allocation settings need signing in (in the app); anonymous visitors see reconciliation issues only.
+        check = isAuthenticated ? await WeekAllocation.CheckAsync(gameWeekStart, gameWeekEnd) : null;
         buttonsDisabled = false;
     }
 
@@ -447,7 +392,7 @@
                 break;
 
             case Action.Update:
-                // Just reload: the comparison is worked out afresh from the latest upload each time.
+                // Just reload (Cancel on the clear prompt): the comparison is worked out afresh each time.
                 break;
 
             case Action.Allocate:
@@ -606,4 +551,228 @@
         Options("alloc", filterAllocation, [(NotConfirmed, "Not confirmed")], AllocationValue);
 
     private string ActionURL(string action, Guid id) => $"fixtures/{action}?id={id.ToString()}&returnUrl={Uri.EscapeDataString(NavigationManager.Uri)}";
+
+    // ---------- sections ----------
+
+    private enum Section { Issues, Ready, Allocated, NoPitch }
+
+
+    private WeekAllocationCheck? check;
+
+    /// <summary>Why the last "Allocate this week" couldn't place the fixture (null if it wasn't left out, or if
+    /// Allocate hasn't been run since the page loaded).</summary>
+    private string? CouldNotAllocate(Guid fixtureId) =>
+        allocationResult?.NotAllocated.FirstOrDefault(n => n.Fixture.Id == fixtureId).Reason;
+
+    /// <summary>Home fixtures waiting for a pitch (incl. ones to allocate by hand) – shown on the Allocate button.</summary>
+    private int readyCount => SectionRows()[Section.Ready].Count;
+
+    /// <summary>
+    /// Which section a row goes in. Issues: FullTime / JPL differences (incl. fixtures only on FullTime and teams it
+    /// couldn't read), an allocation breaking a rule, or a fixture the last "Allocate this week" couldn't place. Otherwise home fixtures
+    /// without a pitch are Ready, home fixtures with one Allocated, and away fixtures (and home ones postponed or
+    /// cancelled, without a pitch) No pitch required. "No fixture" rows: none.
+    /// </summary>
+    private Section? SectionOf(TeamReconiliationRow row)
+    {
+        if (row.RecStatus == FixtureRecMatchType.noFixture) return null;
+        if (!IsFixture(row) || NeedsReview(row) || row.RecStatus == FixtureRecMatchType.fullTimeUnmatched) return Section.Issues;
+        if (row.Id != Guid.Empty && ((check?.Problems.ContainsKey(row.Id) ?? false) || CouldNotAllocate(row.Id) is not null))
+            return Section.Issues;
+        if (row.Venue != "H") return Section.NoPitch;
+        if (row.IsAllocated) return Section.Allocated;
+        return row.CanAllocate ? Section.Ready : Section.NoPitch;   // not allocatable: postponed / cancelled
+    }
+
+    /// <summary>The rows passing the filters, by section; in each, by date then the usual team order.</summary>
+    private Dictionary<Section, List<(TeamDto Team, TeamReconiliationRow Row)>> SectionRows()
+    {
+        var sections = Enum.GetValues<Section>().ToDictionary(s => s, _ => new List<(TeamDto, TeamReconiliationRow)>());
+        foreach (var (team, row) in VisibleResults.SelectMany(t => t.Rows.Select(r => (t.Team, r))).OrderBy(x => x.r.MatchDate))
+            if (SectionOf(row) is { } section)
+                sections[section].Add((team, row));
+        return sections;
+    }
+
+    /// <summary>What's wrong (Issues) or worth knowing (e.g. allocate by hand), one line each.</summary>
+    private IEnumerable<string> Notes(TeamReconiliationRow row)
+    {
+        if (NeedsReview(row) || row.RecStatus is FixtureRecMatchType.fullTimeUnmatched or FixtureRecMatchType.unknownTeam)
+            yield return StatusTitle(row);
+        else if (row.Note.Length > 0)
+            yield return row.Note;
+        if (row.Id == Guid.Empty) yield break;
+        if (CouldNotAllocate(row.Id) is { } reason) yield return $"Couldn't be allocated: {reason}";
+        if (check is null) yield break;
+        if (check.Problems.TryGetValue(row.Id, out var problems))
+            foreach (var problem in problems) yield return problem;
+        if (check.ByHand.Contains(row.Id)) yield return "Allocate by hand (auto-allocate is off)";
+    }
+
+    private RenderFragment SectionTable(List<(TeamDto Team, TeamReconiliationRow Row)> rows) => __builder =>
+    {
+        @* The same percentages in every section, so the columns line up across them and all shrink together. *@
+        @* Narrow screens: the table keeps a minimum width (so Opponent keeps room) and scrolls sideways instead. *@
+        <div class="table-responsive">
+        <table class="table table-sm table-striped quickgrid section-table">
+            <colgroup>
+                <col style="width: 6%" />    @* Date *@
+                <col style="width: 14%" />   @* Team *@
+                <col style="width: 3%" />    @* status *@
+                <col style="width: 4%" />    @* H/A *@
+                <col style="width: 7%" />    @* Type *@
+                <col style="width: 34%" />   @* Opponent (+ notes) *@
+                <col style="width: 10%" />   @* Pitch *@
+                <col style="width: 6%" />    @* Start *@
+                <col style="width: 5%" />    @* Confirmed *@
+                @if (isAuthenticated)
+                {
+                    <col style="width: 10%" />   @* row buttons *@
+                }
+            </colgroup>
+            <thead>
+                <tr>
+                    @* Short headings and cells; the full wording is in the tooltips. *@
+                    <th>Date</th><th>Team</th><th></th><th title="Home or away">H/A</th><th>Type</th><th>Opponent</th><th>Pitch</th><th>Start</th><th title="Confirmed">Conf</th>
+                    @if (isAuthenticated)
+                    {
+                        <th></th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var (team, item) in rows)
+                {
+                    <tr>
+                        <td>@item.MatchDate.ToString("ddd d")</td>
+                        <td><a href="@($"teams/details?id={team.Id}")" title="@team.DisplayName">@ShortTeamName(team)</a></td>
+                        <td class="text-center align-top status-cell"><i class="@StatusIcon(item)" title="@StatusTitle(item)"></i></td>
+                        @if (IsFixture(item))
+                        {
+                            <td>@item.Venue</td>
+                            @* Full name on wide screens (Bootstrap xl, 1200px+), a letter or two below that. *@
+                            <td title="@item.FixtureType.DisplayName()"><span class="d-none d-xl-inline">@item.FixtureType.DisplayName()</span><span class="d-xl-none">@ShortType(item.FixtureType)</span></td>
+                            <td>
+                                @item.Opponent
+                                @foreach (var note in Notes(item))
+                                {
+                                    <div class="small text-muted">@note</div>
+                                }
+                            </td>
+                            <td>@(item.IsAllocated ? item.Pitch : "")</td>
+                            <td>@(item.IsAllocated ? item.Start.ToString("HH:mm") : "")</td>
+                            <td title="@(item.IsAllocated ? (item.IsConfirmed ? "Confirmed" : "Not confirmed") : "")">@(item.IsAllocated ? (item.IsConfirmed ? "✓" : "–") : "")</td>
+                        }
+                        else
+                        {
+                            <td colspan="6" class="small text-muted">@StatusTitle(item)</td>
+                        }
+                        @if (isAuthenticated)
+                        {
+                            @* Every row action is the same small grey icon button (hover for what it does). *@
+                            <td>
+                                @* A flex row with a fixed small gap (whitespace between the buttons would add more). *@
+                                <div class="row-buttons">
+                                @* A difference from FullTime / JPL: the same choices as Review FullTime (add / delete / use its
+                                   details, or keep Fixture Manager's version – remembered). *@
+                                @if (item.ItemId.Length > 0)
+                                {
+                                    <EditForm Model="item" OnSubmit="ApplyRowAsync" FormName="@($"row-{item.ItemId}")" Enhance>
+                                        @RowButton(team, item, Resolution.UseSource)
+                                        @if (item.RecStatus != FixtureRecMatchType.fullTimeAccepted)
+                                        {
+                                            @RowButton(team, item, Resolution.KeepApp)
+                                        }
+                                    </EditForm>
+                                }
+                                @if (item.Id != Guid.Empty && !item.FromSource && IsFixture(item) && item.RecStatus != FixtureRecMatchType.fullTimeUnmatched)
+                                {
+                                    <a class="btn btn-sm btn-secondary row-btn" href="@(ActionURL("edit", item.Id))" title="Edit" aria-label="Edit"><Icon Type="Icon.IconType.Edit" /></a>
+                                    @if (item.ItemId.Length == 0)
+                                    {
+                                        <a class="btn btn-sm btn-secondary row-btn" href="@(ActionURL("delete", item.Id))" title="Delete" aria-label="Delete"><Icon Type="Icon.IconType.Delete" /></a>
+                                    }
+                                    @if (item.CanAllocate)
+                                    {
+                                        <a class="btn btn-sm btn-secondary row-btn" href="@(ActionURL("allocate", item.Id))" title="Allocate a pitch" aria-label="Allocate a pitch"><Icon Type="Icon.IconType.Schedule" /></a>
+                                    }
+                                }
+                                </div>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div>
+    };
+
+    // ---------- a row's FullTime / JPL choice (as on Review FullTime) ----------
+
+    // "{itemId}|{UseSource|KeepApp}": posted as the pressed button's name/value on the static site; recorded by the
+    // click when interactive.
+    [SupplyParameterFromForm]
+    private string? RowAction { get; set; }
+    private string? clickedRowAction;
+
+    private async Task ApplyRowAsync()
+    {
+        var parts = (RowAction ?? clickedRowAction ?? "").Split('|');
+        clickedRowAction = null;
+        if (!isAuthenticated || parts.Length != 2 || !Enum.TryParse<Resolution>(parts[1], out var side)
+            || side is not (Resolution.UseSource or Resolution.KeepApp))
+            return;
+        await ReconciliationService.ApplyAsync(Source, new Dictionary<string, Resolution> { [parts[0]] = side });
+        await ShowChangesAsync();
+    }
+
+    private RenderFragment RowButton(TeamDto team, TeamReconiliationRow row, Resolution side) => __builder =>
+    {
+        var (icon, title) = (row.Difference, side) switch
+        {
+            (DifferenceKind.OnlyInSource, Resolution.UseSource) => (Icon.IconType.CloudDownload, $"Add this {team.LeagueSite} fixture to Fixture Manager"),
+            (DifferenceKind.OnlyInSource, _) => (Icon.IconType.Warning, "Don't add it (remembered)"),
+            (DifferenceKind.OnlyInApp, Resolution.UseSource) => (Icon.IconType.Delete, $"Delete it – it isn't on {team.LeagueSite}"),
+            (_, Resolution.UseSource) => (Icon.IconType.CloudDownload, $"Use {team.LeagueSite}'s details"),
+            _ => (Icon.IconType.Warning, "Keep Fixture Manager's version (remembered)"),
+        };
+        var value = $"{row.ItemId}|{side}";
+        <button type="submit" class="btn btn-sm btn-secondary row-btn" name="RowAction" value="@value" title="@title" aria-label="@title"
+                @onclick="() => clickedRowAction = value"><Icon Type="icon" /></button>
+    };
+
+    // ---------- short cell text (full wording in tooltips) ----------
+
+    // Type: the full name on wide screens, these letters on smaller ones (see the Type cell).
+
+    /// <summary>"U12 Boys Black" rather than "U12 Boys - Thame United Black"; just the age group when that's all
+    /// that's left.</summary>
+    private static string ShortTeamName(TeamDto team) =>
+        System.Text.RegularExpressions.Regex.Replace(team.DisplayShortName.Replace(" - ", " "), @"\s+", " ").Trim();
+
+    private static string ShortType(FixtureType type) => type switch
+    {
+        FixtureType.League => "L",
+        FixtureType.Cup => "C",
+        FixtureType.CountyCup => "CC",
+        FixtureType.Other => "O",
+        FixtureType.Friendly => "F",
+        FixtureType.Postponed => "P",
+        FixtureType.Cancelled => "X",
+        _ => type.DisplayName(),
+    };
+
+    // ---------- view: grouped (sections) or one list ----------
+
+    private const string ListView = "list";
+
+    /// <summary>"list" for one table; anything else (or none) = grouped, when signed in.</summary>
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    private bool grouped;
+
+    private string ViewUrl(bool grouped) => NavigationManager.GetUriWithQueryParameter("view", grouped ? null : ListView);
+
+    /// <summary>All rows passing the filters, team by team in the usual order (incl. "no fixture" rows).</summary>
+    private List<(TeamDto Team, TeamReconiliationRow Row)> ListRows() =>
+        [.. VisibleResults.SelectMany(t => t.Rows.Select(r => (t.Team, r)))];
 }
