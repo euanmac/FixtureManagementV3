@@ -221,4 +221,47 @@ public class PitchAllocatorTests
 
         Assert.Equal("Pitch 2 can't take 3v3 games", Assert.Single(result.NotAllocated).Reason);
     }
+
+    private static BookingDto Booking(PitchRule pitch, DateTime start, DateTime end, bool recurring) =>
+        new() { Title = "Booked", PitchId = pitch.PitchId, PitchName = pitch.Name, Start = start, End = end, IsRecurring = recurring };
+
+    [Fact]
+    public void A_recurring_booking_that_has_ended_does_not_block_the_pitch()
+    {
+        // As in the real data: Saturdays 09:00-10:00 from January to May 2022 – not one block from January to May.
+        var settings = Settings with { AgeGroups = [new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId] }] };
+        var old = Booking(Pitch2, new(2022, 1, 29, 9, 0, 0), new(2022, 5, 28, 10, 0, 0), recurring: true);
+        var owls = Home(Team("Owls", AgeGroup.U11));
+
+        var result = PitchAllocator.Allocate(new AllocationInput { Fixtures = [owls], Bookings = [old], Settings = settings });
+
+        Assert.Equal("Pitch 2 09:30", Slot(result, owls));
+    }
+
+    [Fact]
+    public void A_recurring_booking_blocks_only_its_weekday_and_times_between_its_dates()
+    {
+        // Sundays 09:00-10:00 this season.
+        var sundays = Booking(Pitch2, new(2026, 9, 6, 9, 0, 0), new(2027, 5, 30, 10, 0, 0), recurring: true);
+
+        Assert.Equal((Pitch2.PitchId, TimeSpan.FromHours(9), TimeSpan.FromHours(10)), PitchAllocator.BookingOn(Sun, sundays));
+        Assert.Null(PitchAllocator.BookingOn(Sun.AddDays(-1), sundays));                  // Saturday
+        Assert.Null(PitchAllocator.BookingOn(new DateOnly(2027, 6, 6), sundays));          // after its last date
+        Assert.Null(PitchAllocator.BookingOn(new DateOnly(2026, 8, 30), sundays));         // before its first
+
+        var settings = Settings with { AgeGroups = [new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId] }] };
+        var owls = Home(Team("Owls", AgeGroup.U11));
+        var result = PitchAllocator.Allocate(new AllocationInput { Fixtures = [owls], Bookings = [sundays], Settings = settings });
+        Assert.Equal("Pitch 2 10:00", Slot(result, owls));                                 // after the booking
+    }
+
+    [Fact]
+    public void A_one_off_booking_over_several_days_blocks_each_of_them()
+    {
+        var festival = Booking(Pitch2, new(2026, 12, 5, 9, 0, 0), new(2026, 12, 6, 18, 0, 0), recurring: false);
+
+        Assert.Equal((Pitch2.PitchId, TimeSpan.Zero, TimeSpan.FromHours(18)), PitchAllocator.BookingOn(Sun, festival));
+        Assert.Equal((Pitch2.PitchId, TimeSpan.FromHours(9), TimeSpan.FromDays(1)), PitchAllocator.BookingOn(Sun.AddDays(-1), festival));
+        Assert.Null(PitchAllocator.BookingOn(Sun.AddDays(1), festival));
+    }
 }

@@ -60,9 +60,9 @@ public class AllocationSummaryTests
         var input = new AllocationInput
         {
             Fixtures = [batsGame, owlsGame, antsGame],
-            // Booked on Sundays since November: repeats this week.
+            // Booked 14:00-16:00 on Sundays from November to May: repeats this week.
             Bookings = [new BookingDto { Title = "Walking football", PitchId = Large3G.PitchId, PitchName = Large3G.Name,
-                Start = new DateTime(2026, 11, 1, 14, 0, 0), End = new DateTime(2026, 11, 1, 16, 0, 0), IsRecurring = true }],
+                Start = new DateTime(2026, 11, 1, 14, 0, 0), End = new DateTime(2027, 5, 30, 16, 0, 0), IsRecurring = true }],
             Settings = Settings,
         };
 

@@ -99,7 +99,8 @@ public record AllocationInput
     /// home fixtures without an allocation are allocated. Each needs its <see cref="FixtureDto.Team"/>.</summary>
     public required IReadOnlyList<FixtureDto> Fixtures { get; init; }
 
-    /// <summary>Bookings that may fall on those days. A recurring booking repeats at the same time every week.</summary>
+    /// <summary>Bookings that may fall on those days. A recurring booking repeats weekly between its start and end
+    /// dates, at its start and end times (as on the calendar).</summary>
     public IReadOnlyList<BookingDto> Bookings { get; init; } = [];
 
     /// <summary>Earlier fixtures, for rotating kick-off times. Only this season's confirmed allocations count.</summary>

@@ -119,14 +119,28 @@ public static class PitchAllocator
         return allocations.Concat(booked);
     }
 
-    /// <summary>The part of the booking that falls on the date (a recurring booking repeats weekly from its first date).</summary>
-    internal static (Guid PitchId, TimeSpan Start, TimeSpan End)? BookingOn(DateOnly date, BookingDto booking)
+    /// <summary>
+    /// The part of the booking that falls on the date. A recurring booking is read as the calendar shows it: every
+    /// week on its start date's weekday, from its start time to its end time, from its start date to its end date
+    /// (inclusive) – not one block from start to end. A one-off booking may span several days.
+    /// </summary>
+    public static (Guid PitchId, TimeSpan Start, TimeSpan End)? BookingOn(DateOnly date, BookingDto booking)
     {
-        var daysAfter = date.DayNumber - DateOnly.FromDateTime(booking.Start).DayNumber;
-        var shift = booking.IsRecurring && daysAfter > 0 ? daysAfter - daysAfter % 7 : 0;
+        if (booking.IsRecurring)
+        {
+            var first = DateOnly.FromDateTime(booking.Start);
+            var last = DateOnly.FromDateTime(booking.End);
+            if (date < first || date > last || date.DayOfWeek != first.DayOfWeek)
+                return null;
+            var from = booking.Start.TimeOfDay;
+            var to = booking.End.TimeOfDay;
+            if (to <= from) to = TimeSpan.FromDays(1);          // an end time at or before the start: until midnight
+            return (booking.PitchId, from, to);
+        }
+
         var dayStart = date.ToDateTime(TimeOnly.MinValue);
-        var start = booking.Start.AddDays(shift) - dayStart;
-        var end = booking.End.AddDays(shift) - dayStart;
+        var start = booking.Start - dayStart;
+        var end = booking.End - dayStart;
         if (end <= TimeSpan.Zero || start >= TimeSpan.FromDays(1))
             return null;
         return (booking.PitchId, start < TimeSpan.Zero ? TimeSpan.Zero : start, end > TimeSpan.FromDays(1) ? TimeSpan.FromDays(1) : end);
