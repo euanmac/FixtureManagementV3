@@ -136,6 +136,87 @@ public class PitchAllocationPageTests(TestWebApplicationFactory factory) : IClas
         Assert.Empty((await StoredAsync()).Leagues);
     }
 
+    [Fact]
+    public async Task Every_field_entered_on_the_page_is_there_when_it_is_reopened()
+    {
+        var client = await AdminClientAsync();
+        await SaveAsync(new AllocationSettings());
+        var html = await client.GetStringAsync(Url);
+        var fields = Fields(html);
+        var pitchCount = fields.Keys.Count(k => k.EndsWith(".PitchId") && k.StartsWith("Form.Pitches["));
+        var pitchIds = Enumerable.Range(0, pitchCount).Select(i => fields[$"Form.Pitches[{i}].PitchId"]).ToList();
+
+        fields["Form.DayStart"] = "09:15";
+        fields["Form.ChangeoverMinutes"] = "5";
+        fields["Form.SunsetMarginMinutes"] = "20";
+        fields["Form.Latitude"] = "51.5";
+        fields["Form.Longitude"] = "-1.1";
+        for (var p = 0; p < pitchCount; p++)
+        {
+            fields[$"Form.Pitches[{p}].CanAllocate"] = "True";
+            fields[$"Form.Pitches[{p}].Floodlit"] = "True";
+            foreach (var (size, n) in new[] { ("3v3", 8), ("5v5", 4), ("7v7", 2), ("9v9", 1), ("11v11", 1) })
+                fields[$"Form.Pitches[{p}].Games{size}"] = (n + p).ToString();
+        }
+        var ageGroupRows = fields.Keys.Count(k => k.StartsWith("Form.AgeGroups[") && k.EndsWith("].AgeGroup"));
+        for (var a = 0; a < ageGroupRows; a++)
+        {
+            for (var p = 0; p < pitchCount; p++)
+                fields[$"Form.AgeGroups[{a}].Preferences[{p}]"] = (pitchCount - p).ToString();      // reverse order
+            fields[$"Form.AgeGroups[{a}].DurationMinutes"] = (40 + a * 5).ToString();
+            fields[$"Form.AgeGroups[{a}].FormatSize"] = a % 2 == 0 ? "_5v5" : "_7v7";
+            fields[$"Form.AgeGroups[{a}].FormatGames"] = (1 + a % 3).ToString();
+        }
+        var leagueRows = fields.Keys.Count(k => k.StartsWith("Form.Leagues[") && k.EndsWith("].League"));
+        for (var l = 0; l < leagueRows; l++)
+        {
+            if (l % 2 == 0) fields[$"Form.Leagues[{l}].ManualOnly"] = "True";
+            fields[$"Form.Leagues[{l}].EarliestKickOff"] = "10:00";
+            fields[$"Form.Leagues[{l}].LatestKickOff"] = "13:30";
+        }
+        fields["Form.Teams[0].PitchId"] = pitchIds[1];
+        fields["Form.Teams[0].KickOff"] = "10:45";
+        fields["Form.Teams[0].FormatSize"] = "_9v9";
+        fields["Form.Teams[0].FormatGames"] = "2";
+        fields["Form.Teams[0].AutoAllocate"] = "yes";
+
+        var response = await PostAsync(client, html, fields);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var again = Fields(await client.GetStringAsync(Url));
+
+        var lost = fields.Where(f => f.Key.StartsWith("Form.") && !SameValue(f.Value, again.GetValueOrDefault(f.Key)))
+            .Select(f => $"{f.Key}: posted '{f.Value}', shown '{again.GetValueOrDefault(f.Key)}'").ToList();
+        Assert.Empty(lost);
+    }
+
+    [Fact]
+    public async Task Games_with_a_blank_size_mean_the_usual_size_that_many_times()
+    {
+        var client = await AdminClientAsync();
+        await SaveAsync(new AllocationSettings());
+        var html = await client.GetStringAsync(Url);
+        var fields = Fields(html);
+        fields["Form.AgeGroups[2].FormatGames"] = "2";                    // U8, size left blank (usual 5v5)
+        fields["Form.Teams[0].FormatGames"] = "3";                        // Lions U9, size left blank
+
+        Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(client, html, fields)).StatusCode);
+        var stored = await StoredAsync();
+
+        Assert.Equal(new MatchFormat(TeamSize._5v5, 2), stored.AgeGroups.Single(a => a.AgeGroup == AgeGroup.U8).Format);
+        Assert.Equal(new MatchFormat(TeamSize._7v7, 3), stored.Teams.Single(t => t.TeamId == Lions.Id).Format);
+    }
+
+    /// <summary>Equal as shown in a browser: times ("10:00" = "10:00:00"), ticks ("True" = "true") and numbers.</summary>
+    private static bool SameValue(string posted, string? shown)
+    {
+        if (shown is null) return false;
+        if (posted == shown) return true;
+        if (TimeOnly.TryParse(posted, out var t1) && TimeOnly.TryParse(shown, out var t2)) return t1 == t2;
+        if (bool.TryParse(posted, out var b1) && bool.TryParse(shown, out var b2)) return b1 == b2;
+        return double.TryParse(posted, System.Globalization.CultureInfo.InvariantCulture, out var d1)
+               && double.TryParse(shown, System.Globalization.CultureInfo.InvariantCulture, out var d2) && d1 == d2;
+    }
+
     private async Task SaveAsync(AllocationSettings settings)
     {
         using var scope = factory.Services.CreateScope();

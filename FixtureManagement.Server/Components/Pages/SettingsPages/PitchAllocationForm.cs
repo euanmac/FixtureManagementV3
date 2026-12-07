@@ -66,6 +66,9 @@ public class PitchAllocationForm
 
         /// <summary>"" = use the league's setting, "yes", "no".</summary>
         public string AutoAllocate { get; set; } = "";
+
+        public bool HasOverride =>
+            PitchGuid is not null || KickOff is not null || FormatSize is not null || FormatGames is not null || AutoAllocate is "yes" or "no";
     }
 
     /// <summary>Age groups shown on the page (External teams aren't ours to allocate).</summary>
@@ -157,10 +160,14 @@ public class PitchAllocationForm
     }
 
     /// <summary>
-    /// The settings to save. <paramref name="pitchIds"/> is the pitch order the age group preferences were shown in.
+    /// The settings to save. <paramref name="pitchIds"/> is the pitch order the age group preferences were shown in;
+    /// <paramref name="teamAgeGroups"/> gives each team's age group (for games side by side with a blank size).
     /// <paramref name="labels"/> names each saved row (e.g. "AgeGroups[0]" → "U9"), for showing the service's errors.
+    /// A games number with a blank size means the usual size × that many: the age group's usual size, or for a team
+    /// its age group's format size (else usual size).
     /// </summary>
-    public AllocationSettings ToSettings(IReadOnlyList<Guid> pitchIds, out Dictionary<string, string> labels)
+    public AllocationSettings ToSettings(IReadOnlyList<Guid> pitchIds, IReadOnlyDictionary<Guid, AgeGroup> teamAgeGroups,
+        out Dictionary<string, string> labels)
     {
         labels = [];
         var ageGroups = new List<AgeGroupRule>();
@@ -172,16 +179,17 @@ public class PitchAllocationForm
                 .OrderBy(p => p.Preference).ThenBy(p => p.Index)
                 .Select(p => pitchIds[p.Index])
                 .ToList();
-            if (pitches.Count == 0 && row.DurationMinutes is null && row.FormatSize is null) continue;
+            if (pitches.Count == 0 && row.DurationMinutes is null && row.FormatSize is null && row.FormatGames is null) continue;
             labels[$"AgeGroups[{ageGroups.Count}]"] = row.AgeGroup.ToString();
             ageGroups.Add(new AgeGroupRule
             {
                 AgeGroup = row.AgeGroup,
                 Pitches = pitches,
                 Duration = row.DurationMinutes is null ? AllocationSettings.DefaultDuration : TimeSpan.FromMinutes(row.DurationMinutes.Value),
-                Format = Format(row.FormatSize, row.FormatGames),
+                Format = Format(row.FormatSize ?? (row.FormatGames is null ? null : TeamRules.TeamSize(row.AgeGroup)), row.FormatGames),
             });
         }
+        var ageGroupSizes = ageGroups.Where(a => a.Format is not null).ToDictionary(a => a.AgeGroup, a => a.Format!.Size);
 
         var leagues = new List<LeagueRule>();
         foreach (var row in Leagues.Where(l => l.ManualOnly || l.EarliestKickOff is not null || l.LatestKickOff is not null))
@@ -191,12 +199,15 @@ public class PitchAllocationForm
         }
 
         var teams = new List<TeamRule>();
-        foreach (var row in Teams.Where(t => t.PitchGuid is not null || t.KickOff is not null || t.FormatSize is not null || t.AutoAllocate is "yes" or "no"))
+        foreach (var row in Teams.Where(t => t.HasOverride))
         {
+            var size = row.FormatSize;
+            if (size is null && row.FormatGames is not null && teamAgeGroups.TryGetValue(row.TeamId, out var ageGroup))
+                size = ageGroupSizes.TryGetValue(ageGroup, out var groupSize) ? groupSize : TeamRules.TeamSize(ageGroup);
             labels[$"Teams[{teams.Count}]"] = row.TeamId.ToString();
             teams.Add(new TeamRule
             {
-                TeamId = row.TeamId, PitchId = row.PitchGuid, KickOff = row.KickOff, Format = Format(row.FormatSize, row.FormatGames),
+                TeamId = row.TeamId, PitchId = row.PitchGuid, KickOff = row.KickOff, Format = Format(size, row.FormatGames),
                 AutoAllocate = row.AutoAllocate switch { "yes" => true, "no" => false, _ => null },
             });
         }
