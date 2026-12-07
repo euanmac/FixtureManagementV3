@@ -250,4 +250,42 @@ public sealed class EfReconciliationServiceTests : IDisposable
         await using var db = _db.CreateDbContext();
         Assert.Equal(0, await db.ReconciliationDecision.CountAsync());                     // the old decision is gone
     }
+
+    [Fact]
+    public async Task A_move_from_a_date_now_past_can_be_applied_from_the_row_the_page_shows()
+    {
+        // Fetched on 20 Nov: FullTime has moved the 22 Nov game to May. Now it's 1 Dec, so the app's fixture is past:
+        // the Review page (built from GetWeekAsync over the whole upload) shows a date move, while a review from today
+        // alone would call it "only on FullTime" with another id. Using the row's id must still work.
+        var lions = await _db.AddTeamAsync("Lions");
+        var moved = await AddFixtureAsync(lions, new DateOnly(2026, 11, 22), "Ardley", home: false);
+        var may2 = new DateOnly(2027, 5, 2);
+        await UploadAsync([lions], Src(lions, may2, "Ardley", home: false));
+        var later = new EfReconciliationService(_db, _uploads, new EfTeamService(_db), _fixtures, new HttpContextAccessor(),
+            new FixedTime(new DateTimeOffset(new DateTime(2026, 12, 1, 9, 0, 0), TimeSpan.Zero)));
+
+        var row = Assert.Single((await later.GetWeekAsync(Source, new DateOnly(2026, 12, 1), DateOnly.MaxValue)).Items);
+        Assert.Equal(DifferenceKind.DateMoved, row.Kind);
+
+        var result = await later.ApplyAsync(Source, new Dictionary<string, Resolution> { [row.Id] = Resolution.UseSource });
+
+        Assert.Equal((1, 0, 0), (result.Updated, result.Added, result.Skipped));
+        Assert.Equal(may2, (await _fixtures.GetFixtureAsync(moved.Id))!.Date);
+    }
+
+    [Fact]
+    public async Task Keeping_the_app_version_of_such_a_row_is_remembered()
+    {
+        var lions = await _db.AddTeamAsync("Lions");
+        await AddFixtureAsync(lions, new DateOnly(2026, 11, 22), "Ardley", home: false);
+        await UploadAsync([lions], Src(lions, new DateOnly(2027, 5, 2), "Ardley", home: false));
+        var later = new EfReconciliationService(_db, _uploads, new EfTeamService(_db), _fixtures, new HttpContextAccessor(),
+            new FixedTime(new DateTimeOffset(new DateTime(2026, 12, 1, 9, 0, 0), TimeSpan.Zero)));
+        var row = Assert.Single((await later.GetWeekAsync(Source, new DateOnly(2026, 12, 1), DateOnly.MaxValue)).Items);
+
+        var result = await later.ApplyAsync(Source, new Dictionary<string, Resolution> { [row.Id] = Resolution.KeepApp });
+
+        Assert.Equal(1, result.Kept);
+        Assert.True(Assert.Single((await later.GetWeekAsync(Source, new DateOnly(2026, 12, 1), DateOnly.MaxValue)).Items).Kept);
+    }
 }

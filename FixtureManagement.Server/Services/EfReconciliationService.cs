@@ -68,10 +68,17 @@ public class EfReconciliationService(
     public async Task<ReconciliationApplyResultDto> ApplyAsync(string source, IReadOnlyDictionary<string, Resolution> choices,
         CancellationToken cancellationToken = default)
     {
-        var (review, allDifferences) = await BuildAsync(source, cancellationToken);
+        var (review, fromToday) = await BuildAsync(source, cancellationToken);
+        // The pages show rows from GetWeekAsync, which compares everything the upload covers – including app fixtures
+        // now in the past – so a fixture FullTime has moved from a past date is a "date moved" there but "only on
+        // FullTime" (another id) from today. Accept either, so a row's buttons always work.
+        var wholeUpload = (await GetWeekAsync(source, DateOnly.MinValue, DateOnly.MaxValue, cancellationToken)).Items
+            .Where(i => i.Kind != DifferenceKind.Same)
+            .Select(i => i with { Kept = false, KeptBy = "", KeptAt = null });
+        var allDifferences = fromToday.Concat(wholeUpload).GroupBy(i => i.Id).Select(g => g.First()).ToList();
         // Every current difference, accepted ones included, so an earlier "keep" can be changed (using the source's
         // version makes the difference go, and SaveDecisionsAsync drops the old decision).
-        var byId = allDifferences.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
+        var byId = allDifferences.ToDictionary(i => i.Id);
 
         int updated = 0, deleted = 0, skipped = 0;
         var toAdd = new List<FixtureDto>();

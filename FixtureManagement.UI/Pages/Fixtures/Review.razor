@@ -38,13 +38,18 @@ else
     }
 
     @* No "added / updated" banner – the reloaded row shows the result. Only a failure is reported. *@
-    @if (applied is not null && applied.Errors.Count > 0)
+    @if (applied is not null && (applied.Errors.Count > 0 || applied.Skipped > 0))
     {
         <div class="alert alert-warning py-2" role="alert">
             <ul class="mb-0">
                 @foreach (var error in applied.Errors)
                 {
                     <li>@error</li>
+                }
+                @if (applied.Skipped > 0)
+                {
+                    @* A row whose difference no longer exists (changed since the page was loaded, e.g. a newer fetch). *@
+                    <li>That difference has changed since the page was loaded, so nothing was done. The rows below are up to date – try again.</li>
                 }
             </ul>
         </div>
