@@ -5,29 +5,28 @@ using FixtureManagement.Shared.Models;
 namespace FixtureManagement.Shared.Allocation;
 
 /// <summary>
-/// Suggests a pitch and start time for each home fixture that has none. Pure: the answer depends only on the input
-/// (shuffles use fixed seeds), and nothing is changed – the caller saves the result (as unconfirmed allocations).
+/// Suggests a pitch and start time for each home fixture that has none. Pure: the answer depends only on the input,
+/// and nothing is changed – the caller saves the result (as unconfirmed allocations).
 ///
-/// Each day is planned to finish as early as possible. Several schedules are built – youngest first, same sizes
-/// together, biggest first, and many shuffled orders – each by placing fixtures one at a time (a fold over an
-/// immutable <see cref="DayState"/>), then the best is improved by swapping neighbours. The best schedule has, in turn:
-/// 1. the most fixtures placed; 2. the earliest finish of its last game; 3. the fewest times an older age group plays
-/// before a younger one on the same pitch; 4. the earliest finishes overall; 5. the most preferred pitches.
+/// Each day:
+/// 1. Fixed kick-offs (team's, else the league's when its earliest and latest kick-off are the same) go first, at
+///    exactly that time, on the most preferred of their pitches with room.
+/// 2. Every other game is given a pitch. Each pitch's timetable is then built <b>youngest first</b>: games go in age
+///    order (within an age group the team due the late slot last – <see cref="AllocationRotation"/>), each at the
+///    earliest time with room that isn't before the previous game on that pitch. Games of the same start can share
+///    a pitch (e.g. two 9v9s on a 3G that holds two).
+/// 3. Which pitch each game gets is found by trying the combinations (<see cref="BestDay"/>), keeping the best day:
+///    most games placed, then the earliest last kick-off, then the earliest kick-offs overall, then the earliest finish
+///    of the last game, then the most preferred pitches.
 ///
-/// Always: fixed kick-offs (team's, else the league's when its earliest and latest kick-off are the same) are placed
-/// first at exactly that time; within an age group the team due the late slot is placed last
-/// (<see cref="AllocationRotation"/>); a game goes only on its pitches (team's pitch, else its age group's), within
-/// its league's kick-off window, finishing by sunset on a pitch without floodlights. Bookings and existing
-/// allocations take up room; a game takes 1/n of a pitch that holds n games of its size at once (× games side by side).
+/// Always: a game goes only on its pitches (team's pitch, else its age group's), within its league's kick-off window,
+/// finishing by sunset on a pitch without floodlights. Bookings and existing allocations take up room; a game takes
+/// 1/n of a pitch that holds n games of its size at once (× games side by side).
 /// </summary>
 public static class PitchAllocator
 {
-    /// <summary>Shuffled placement orders tried per day, and neighbour swaps tried on the best one.</summary>
-    private const int ShuffledOrders = 120;
-    private const int Swaps = 200;
-
-    /// <summary>Start times considered per pitch for one game (the earliest few with room).</summary>
-    private const int StartsPerPitch = 4;
+    /// <summary>Most partial plans tried per day – a safety limit; normal days need far fewer.</summary>
+    private const int MaxSteps = 200_000;
 
     public static AllocationResult Allocate(AllocationInput input)
     {
@@ -53,131 +52,204 @@ public static class PitchAllocator
             .ThenBy(f => f.Team.DisplayName, StringComparer.Ordinal)
             .ThenBy(f => f.Id)
             .ToList();
-        // One queue per age group, youngest first; within it the team due the late slot comes last.
-        var queues = auto
+        // Youngest first; within an age group the team due the late slot comes last.
+        var youngestFirst = auto
             .Where(f => rules.KickOff(f) is null)
-            .GroupBy(f => f.Team.AgeGroup)
-            .OrderBy(g => g.Key)
-            .Select(g => g
-                .OrderByDescending(f => Late(f).Count)                     // most late slots → earliest
-                .ThenByDescending(f => Late(f).Last)                       // never late, or longest ago → latest
-                .ThenBy(f => f.Team.DisplayName, StringComparer.Ordinal)   // ties: always the same answer
-                .ThenBy(f => f.Id)
-                .ToList())
+            .OrderBy(f => f.Team.AgeGroup)
+            .ThenByDescending(f => Late(f).Count)                     // most late slots → earliest
+            .ThenByDescending(f => Late(f).Last)                      // never late, or longest ago → latest
+            .ThenBy(f => f.Team.DisplayName, StringComparer.Ordinal)  // ties: always the same answer
+            .ThenBy(f => f.Id)
             .ToList();
 
-        var start = new DayState([.. Existing(date, fixtures, input.Bookings, rules)], [], [], []);
-        var best = Search(start, fixedTimes, queues, rules, seed: date.DayNumber);
+        var state = new DayState([.. Existing(date, fixtures, input.Bookings, rules)], [], [], []);
+        foreach (var fixture in fixedTimes)
+            state = PlaceFixed(state, fixture, rules);
+
+        var best = BestDay(state, youngestFirst, rules);
         return new AllocationResult(best.Allocated, best.NotAllocated,
             [.. unallocated.Where(f => !rules.AutoAllocate(f)).Select(f => f.Id)]);
     }
 
-    // ---------- searching for the day's best schedule ----------
+    // ---------- checking allocations already made ----------
 
-    /// <summary>Picks where a game goes from the places it could go (each a pitch and a start with room).</summary>
-    private delegate Option Chooser(IReadOnlyList<Option> options);
-
-    /// <summary>The earliest start; a tie goes to the preferred pitch.</summary>
-    private static Option Earliest(IReadOnlyList<Option> options) =>
-        options.OrderBy(o => o.Start).ThenBy(o => o.Preference).First();
-
-    /// <summary>Beside a game of the same size starting at the same time, if there's such a place; else the earliest.</summary>
-    private static Option SameSizeTogether(IReadOnlyList<Option> options) =>
-        options.Where(o => o.BesideSameSize).OrderBy(o => o.Start).ThenBy(o => o.Preference).FirstOrDefault() ?? Earliest(options);
-
-    /// <summary>Mostly the earliest, sometimes another – to find schedules the fixed rules miss.</summary>
-    private static Chooser Sometimes(Random random) =>
-        options => random.NextDouble() < 0.6 ? Earliest(options) : options[random.Next(options.Count)];
-
-    private static DayState Search(DayState start, IReadOnlyList<FixtureDto> fixedTimes, IReadOnlyList<List<FixtureDto>> queues,
-        Rules rules, int seed)
+    /// <summary>
+    /// Checks the allocations already in <paramref name="input"/> against the settings – for ones made by hand, or
+    /// before something changed. Per allocation: a pitch its team / age group doesn't use, a pitch not set up for its
+    /// match size, a clash with another game or a booking (more on the pitch at once than it holds), finishing after
+    /// sunset on an unlit pitch, or a kick-off outside its team's / league's times. Nothing is changed.
+    /// </summary>
+    public static IReadOnlyList<AllocationProblem> Check(AllocationInput input)
     {
-        DayState Run(IReadOnlyList<FixtureDto> order, Chooser choose) =>
-            fixedTimes.Concat(order).Aggregate(start, (state, fixture) => Place(state, fixture, rules, choose));
-
-        var youngestFirst = queues.SelectMany(q => q).ToList();
-        var best = Run(youngestFirst, Earliest);
-        if (youngestFirst.Count == 0) return best;
-        var bestScore = DayScore.Of(best);
-        IReadOnlyList<FixtureDto> bestOrder = youngestFirst;
-
-        // Only a strictly better schedule replaces the best, so ties keep the plain youngest-first answer.
-        void Try(IReadOnlyList<FixtureDto> order, Chooser choose)
+        var rules = new Rules(input.Settings);
+        var problems = new List<AllocationProblem>();
+        foreach (var day in input.Fixtures.GroupBy(f => f.Date))
         {
-            var state = Run(order, choose);
-            var score = DayScore.Of(state);
-            if (score.CompareTo(bestScore) >= 0) return;
-            (best, bestScore, bestOrder) = (state, score, order);
-        }
+            var allocated = day.Where(f => f.Allocation is not null && f.Allocation.PitchId != Guid.Empty).ToList();
+            var games = allocated.Select(f => (Fixture: f, Use: new Use(f.Allocation!.PitchId, f.Allocation.Start.ToTimeSpan(),
+                f.Allocation.Start.ToTimeSpan() + f.Allocation.Duration, rules.ShareOfExisting(f.Allocation.PitchId, rules.Format(f)),
+                rules.Format(f).Size))).ToList();
+            var booked = input.Bookings
+                .Select(b => (Booking: b, Times: BookingOn(day.Key, b)))
+                .Where(b => b.Times is not null)
+                .Select(b => (b.Booking, Use: new Use(b.Times!.Value.PitchId, b.Times.Value.Start, b.Times.Value.End, rules.Capacity(b.Times.Value.PitchId))))
+                .ToList();
 
-        Chooser[] choosers = [Earliest, SameSizeTogether];
-        int SizeRank(List<FixtureDto> queue) => TeamRules.TeamSizes.ToList().IndexOf(rules.Format(queue[0]).Size);
-        IReadOnlyList<FixtureDto>[] plainOrders =
-        [
-            youngestFirst,
-            [.. queues.OrderBy(SizeRank).SelectMany(q => q)],                     // same sizes together, smallest first
-            [.. queues.OrderByDescending(SizeRank).SelectMany(q => q)],           // biggest first
-            [.. queues.AsEnumerable().Reverse().SelectMany(q => q)],              // oldest first
-        ];
-        foreach (var order in plainOrders)
-            foreach (var choose in choosers)
-                Try(order, choose);
+            foreach (var (fixture, use) in games)
+            {
+                var pitch = rules.Pitch(use.PitchId);
+                if (pitch is null) continue;   // a pitch the settings don't know – nothing to check against
+                var format = rules.Format(fixture);
+                void Add(string problem) => problems.Add(new AllocationProblem(fixture.Id, problem));
 
-        var random = new Random(seed);
-        for (var i = 0; i < ShuffledOrders; i++)
-        {
-            var order = Shuffle(queues, random);
-            foreach (var choose in choosers)
-                Try(order, choose);
-            Try(order, Sometimes(new Random(random.Next())));
-        }
+                var allowed = rules.AllowedPitchIds(fixture);
+                if (allowed.Count > 0 && !allowed.Contains(pitch.PitchId))
+                    Add($"{pitch.Name} isn't one of its pitches ({string.Join(", ", allowed.Select(id => rules.Pitch(id)?.Name).OfType<string>())})");
+                if (pitch.GamesAtOnce.Count > 0 && !rules.Holds(pitch, format.Size))
+                    Add($"{pitch.Name} isn't set up for {MatchFormat.SizeName(format.Size)} games");
 
-        // Improve the best order by swapping neighbours from different age groups (an age group keeps its own order).
-        for (var i = 0; i < Swaps && bestOrder.Count > 1; i++)
-        {
-            var order = bestOrder.ToList();
-            var k = random.Next(order.Count - 1);
-            if (order[k].Team.AgeGroup == order[k + 1].Team.AgeGroup) continue;
-            (order[k], order[k + 1]) = (order[k + 1], order[k]);
-            foreach (var choose in choosers)
-                Try(order, choose);
+                var others = games.Where(g => g.Fixture.Id != fixture.Id && g.Use.PitchId == pitch.PitchId)
+                    .Select(g => (Label: $"{g.Fixture.Team.DisplayShortName} {Times(g.Use)}", g.Use))
+                    .Concat(booked.Where(b => b.Use.PitchId == pitch.PitchId).Select(b => (Label: $"booking \"{b.Booking.Title}\" {Times(b.Use)}", b.Use)))
+                    .ToList();
+                if (!Fits([.. others.Select(o => o.Use)], use.Start, use.End, use.Share, rules.Capacity(pitch), rules.Gap))
+                {
+                    var overlapping = others.Where(o => o.Use.Start < use.End && use.Start < o.Use.End).Select(o => o.Label).ToList();
+                    Add(overlapping.Count > 0
+                        ? $"Clashes on {pitch.Name} with {string.Join(", ", overlapping)}"
+                        : $"Less than the {rules.Gap.TotalMinutes:0} minute changeover on {pitch.Name}");
+                }
+
+                var latestFinish = rules.LatestFinish(pitch, fixture.Date);
+                if (use.End > latestFinish)
+                    Add($"Finishes {Time(use.End)}, after sunset{(input.Settings.SunsetMargin > TimeSpan.Zero ? $" less {input.Settings.SunsetMargin.TotalMinutes:0} min" : "")} ({Time(latestFinish)}) – {pitch.Name} has no floodlights");
+
+                var kickOff = rules.KickOffProblem(fixture, use.Start);
+                if (kickOff is not null) Add(kickOff);
+            }
         }
-        return best;
+        return problems;
     }
 
-    /// <summary>A random merge of the age group queues, keeping each queue's own order.</summary>
-    private static List<FixtureDto> Shuffle(IReadOnlyList<List<FixtureDto>> queues, Random random)
+    /// <summary>Home fixtures without a pitch that "Allocate this week" leaves alone (auto-allocate off for the team or
+    /// league) – to be allocated by hand. Reads the settings only; nothing is allocated.</summary>
+    public static IReadOnlyList<Guid> ByHand(AllocationInput input)
     {
-        var next = new int[queues.Count];
-        var left = queues.Sum(q => q.Count);
-        var order = new List<FixtureDto>(left);
-        for (; left > 0; left--)
-        {
-            var pick = random.Next(left);
-            var q = 0;
-            while (pick >= queues[q].Count - next[q]) { pick -= queues[q].Count - next[q]; q++; }
-            order.Add(queues[q][next[q]++]);
-        }
-        return order;
+        var rules = new Rules(input.Settings);
+        return [.. input.Fixtures.Where(f => f.CanAllocate && f.Allocation is null && !rules.AutoAllocate(f)).Select(f => f.Id)];
     }
 
-    /// <summary>How good a day's schedule is: compared field by field, smaller is better.</summary>
-    private sealed record DayScore(int NotPlaced, TimeSpan LastFinish, int OlderFirst, double TotalFinish, int Preferences)
+    private static string Time(TimeSpan t) => TimeOnly.FromTimeSpan(t).ToString("HH:mm");
+    private static string Times(Use use) => $"{Time(use.Start)}–{Time(use.End)}";
+
+    // ---------- choosing pitches ----------
+
+    /// <summary>
+    /// Plans the games without a fixed kick-off by trying pitch combinations, youngest game first: each game tries
+    /// each of its pitches where it fits (earliest start first, then preferred pitch), then the next game, and so on.
+    /// A partial plan is dropped as soon as it can't beat the best complete plan found so far (it already has more
+    /// games left out, or a later last kick-off, or – equal on those – kick-offs adding up to as much; adding games
+    /// only makes these worse). The first complete plan is the simple "earliest start" one, so even if the step limit is
+    /// reached the answer is never worse than that.
+    /// </summary>
+    private static DayState BestDay(DayState start, IReadOnlyList<FixtureDto> games, Rules rules)
+    {
+        var choices = games.Select(g => Suitable(g, rules)).ToList();
+        DayState? best = null;
+        DayScore? bestScore = null;
+        var steps = 0;
+
+        void Try(int i, DayState state, ImmutableDictionary<Guid, TimeSpan> lastStart)
+        {
+            if (i == games.Count)
+            {
+                var score = DayScore.Of(state);
+                if (bestScore is null || score.CompareTo(bestScore) < 0) (best, bestScore) = (state, score);
+                return;
+            }
+            if (bestScore is not null && DayScore.Of(state).CannotBeat(bestScore)) return;
+            if (++steps > MaxSteps && best is not null) return;
+
+            var game = games[i];
+            if (choices[i].Problem is not null)
+            {
+                Try(i + 1, state.NotPlaced(game, choices[i].Problem!), lastStart);
+                return;
+            }
+            var format = rules.Format(game);
+            var duration = rules.Duration(game);
+            var window = rules.Window(game);
+            var options = choices[i].Pitches
+                .Select((pitch, preference) => (Pitch: pitch, Preference: preference,
+                    Start: Starts(state, pitch, rules.Share(pitch, format), duration, window,
+                        lastStart.GetValueOrDefault(pitch.PitchId), rules.LatestFinish(pitch, game.Date), rules)
+                        .Cast<TimeSpan?>().FirstOrDefault()))
+                .Where(o => o.Start is not null)
+                .OrderBy(o => o.Start).ThenBy(o => o.Preference)
+                .ToList();
+            if (options.Count == 0)
+            {
+                Try(i + 1, state.NotPlaced(game, NoSpace(choices[i].Pitches, window)), lastStart);
+                return;
+            }
+            foreach (var (pitch, preference, startTime) in options)
+                Try(i + 1,
+                    state.Placed(game, pitch, startTime!.Value, duration, rules.Share(pitch, format), format.Size, preference),
+                    lastStart.SetItem(pitch.PitchId, startTime.Value));
+        }
+
+        Try(0, start, ImmutableDictionary<Guid, TimeSpan>.Empty);
+        return best!;
+    }
+
+    /// <summary>The pitches a game can go on (preferred first), or why there are none.</summary>
+    private sealed record Choices(IReadOnlyList<PitchRule> Pitches, string? Problem);
+
+    private static Choices Suitable(FixtureDto fixture, Rules rules)
+    {
+        var format = rules.Format(fixture);
+        var pitches = rules.PitchesFor(fixture);
+        if (pitches.Count == 0)
+            return new([], $"No pitch set up for {fixture.Team.AgeGroup}");
+        var suitable = pitches.Where(p => rules.Holds(p, format.Size)).ToList();
+        return suitable.Count == 0
+            ? new([], $"{string.Join(", ", pitches.Select(p => p.Name))} can't take {MatchFormat.SizeName(format.Size)} games")
+            : new(suitable, null);
+    }
+
+    /// <summary>A fixed kick-off: the most preferred of its pitches with room at exactly that time.</summary>
+    private static DayState PlaceFixed(DayState state, FixtureDto fixture, Rules rules)
+    {
+        var choices = Suitable(fixture, rules);
+        if (choices.Problem is not null) return state.NotPlaced(fixture, choices.Problem);
+        var format = rules.Format(fixture);
+        var duration = rules.Duration(fixture);
+        var window = rules.Window(fixture);
+        foreach (var (pitch, preference) in choices.Pitches.Select((p, i) => (p, i)))
+        {
+            var share = rules.Share(pitch, format);
+            if (Starts(state, pitch, share, duration, window, TimeSpan.Zero, rules.LatestFinish(pitch, fixture.Date), rules).Any())
+                return state.Placed(fixture, pitch, window.Earliest, duration, share, format.Size, preference);
+        }
+        return state.NotPlaced(fixture, NoSpace(choices.Pitches, window));
+    }
+
+    /// <summary>
+    /// How good a day's schedule is: compared field by field, smaller is better – games left out, the last kick-off,
+    /// all kick-offs added up (so every team starts as early as possible), the last finish, then pitch preferences
+    /// (0 = everyone on their first choice).
+    /// </summary>
+    private sealed record DayScore(int NotPlaced, TimeSpan LastKickOff, double TotalKickOff, TimeSpan LastFinish, int Preferences)
         : IComparable<DayScore>
     {
         public static DayScore Of(DayState state)
         {
             var placed = state.Placements;
-            var olderFirst = 0;
-            foreach (var a in placed)
-                foreach (var b in placed)
-                    if (a.PitchId == b.PitchId && a.Start < b.Start && a.AgeGroup > b.AgeGroup)
-                        olderFirst++;
             return new DayScore(
                 state.NotAllocated.Count,
+                placed.Count == 0 ? TimeSpan.Zero : placed.Max(p => p.Start),
+                placed.Sum(p => p.Start.TotalMinutes),
                 placed.Count == 0 ? TimeSpan.Zero : placed.Max(p => p.End),
-                olderFirst,
-                placed.Sum(p => p.End.TotalMinutes),
                 placed.Sum(p => p.Preference));
         }
 
@@ -185,59 +257,35 @@ public static class PitchAllocator
         {
             if (other is null) return -1;
             var c = NotPlaced.CompareTo(other.NotPlaced);
+            if (c == 0) c = LastKickOff.CompareTo(other.LastKickOff);
+            if (c == 0) c = TotalKickOff.CompareTo(other.TotalKickOff);
             if (c == 0) c = LastFinish.CompareTo(other.LastFinish);
-            if (c == 0) c = OlderFirst.CompareTo(other.OlderFirst);
-            if (c == 0) c = TotalFinish.CompareTo(other.TotalFinish);
             if (c == 0) c = Preferences.CompareTo(other.Preferences);
             return c;
         }
-    }
 
-    // ---------- placing one game ----------
-
-    /// <summary>A place a game could go: a pitch (with its preference, 0 = first) and a start with room for it.</summary>
-    private sealed record Option(PitchRule Pitch, int Preference, TimeSpan Start, int Share, bool BesideSameSize);
-
-    private static DayState Place(DayState state, FixtureDto fixture, Rules rules, Chooser choose)
-    {
-        var format = rules.Format(fixture);
-        var pitches = rules.PitchesFor(fixture);
-        if (pitches.Count == 0)
-            return state.NotPlaced(fixture, $"No pitch set up for {fixture.Team.AgeGroup}");
-
-        var suitable = pitches.Where(p => rules.Holds(p, format.Size)).ToList();
-        if (suitable.Count == 0)
-            return state.NotPlaced(fixture, $"{string.Join(", ", pitches.Select(p => p.Name))} can't take {MatchFormat.SizeName(format.Size)} games");
-
-        var duration = rules.Duration(fixture);
-        var window = rules.Window(fixture);
-        var options = suitable
-            .SelectMany((pitch, preference) =>
-            {
-                var share = rules.Share(pitch, format);
-                return Starts(state, pitch, share, duration, window, rules.LatestFinish(pitch, fixture.Date), rules)
-                    .Take(StartsPerPitch)
-                    .Select(start => new Option(pitch, preference, start, share,
-                        state.Used.Any(u => u.PitchId == pitch.PitchId && u.Start == start && u.Size == format.Size)));
-            })
-            .ToList();
-        if (options.Count == 0)
-            return state.NotPlaced(fixture, NoSpace(suitable, window));
-
-        var chosen = choose(options);
-        return state.Placed(fixture, chosen.Pitch, chosen.Start, duration, chosen.Share, format.Size, chosen.Preference);
+        /// <summary>For a partial plan with games still to place: each one either is left out or adds a kick-off, so
+        /// if it's already level with or behind <paramref name="best"/> on those it can't end up better.</summary>
+        public bool CannotBeat(DayScore best)
+        {
+            if (NotPlaced != best.NotPlaced) return NotPlaced > best.NotPlaced;
+            if (LastKickOff != best.LastKickOff) return LastKickOff > best.LastKickOff;
+            return TotalKickOff >= best.TotalKickOff;
+        }
     }
 
     private static string NoSpace(IReadOnlyList<PitchRule> pitches, KickOffWindow window) =>
         $"No space on {string.Join(", ", pitches.Select(p => p.Name))}" + window.Describe();
 
-    /// <summary>Starts on the pitch, earliest first, within the kick-off window and with room for the whole game:
-    /// the window's start, or when something else on the pitch finishes.</summary>
+    /// <summary>Starts on the pitch, earliest first, within the kick-off window, not before
+    /// <paramref name="notBefore"/>, and with room for the whole game: the earliest allowed time, or when something
+    /// else on the pitch finishes.</summary>
     private static IEnumerable<TimeSpan> Starts(DayState state, PitchRule pitch, int share, TimeSpan duration, KickOffWindow window,
-        TimeSpan latestFinish, Rules rules)
+        TimeSpan notBefore, TimeSpan latestFinish, Rules rules)
     {
         var used = state.Used.Where(u => u.PitchId == pitch.PitchId).ToList();
-        return used.Select(u => u.End + rules.Gap).Where(t => t > window.Earliest).Prepend(window.Earliest).Distinct().Order()
+        var earliest = window.Earliest > notBefore ? window.Earliest : notBefore;
+        return used.Select(u => u.End + rules.Gap).Where(t => t > earliest).Prepend(earliest).Distinct().Order()
             .Where(start => start <= window.Latest && start + duration <= latestFinish)
             .Where(start => Fits(used, start, start + duration, share, rules.Capacity(pitch), rules.Gap));
     }
@@ -378,6 +426,36 @@ public static class PitchAllocator
             var teamPitch = Team(f)?.PitchId;
             IEnumerable<Guid> ids = teamPitch is null ? AgeGroup(f)?.Pitches ?? [] : [teamPitch.Value];
             return [.. ids.Select(id => pitches.GetValueOrDefault(id)).OfType<PitchRule>().Where(p => p.CanAllocate)];
+        }
+
+        public PitchRule? Pitch(Guid pitchId) => pitches.GetValueOrDefault(pitchId);
+
+        /// <summary>The team's own pitch, else its age group's – including pitches not used for automatic allocation
+        /// (a game put there by hand is fine). Empty = no pitches set, so anything goes.</summary>
+        public IReadOnlyList<Guid> AllowedPitchIds(FixtureDto f)
+        {
+            var teamPitch = Team(f)?.PitchId;
+            return teamPitch is null ? AgeGroup(f)?.Pitches ?? [] : [teamPitch.Value];
+        }
+
+        /// <summary>A kick-off that isn't the team's / league's fixed time, or is outside the league's earliest–latest
+        /// times (the day start isn't checked: games by hand may start earlier). Null = fine.</summary>
+        public string? KickOffProblem(FixtureDto f, TimeSpan start)
+        {
+            static string T(TimeSpan t) => TimeOnly.FromTimeSpan(t).ToString("HH:mm");
+            var teamTime = Team(f)?.KickOff?.ToTimeSpan();
+            if (teamTime is not null)
+                return start == teamTime ? null : $"Kicks off {T(start)} – the team's kick-off is {T(teamTime.Value)}";
+            var league = League(f);
+            var earliest = league?.EarliestKickOff?.ToTimeSpan();
+            var latest = league?.LatestKickOff?.ToTimeSpan();
+            if (earliest is not null && earliest == latest)
+                return start == earliest ? null : $"Kicks off {T(start)} – the league's kick-off is {T(earliest.Value)}";
+            if (earliest is not null && start < earliest)
+                return $"Kicks off {T(start)} – before the league's earliest ({T(earliest.Value)})";
+            if (latest is not null && start > latest)
+                return $"Kicks off {T(start)} – after the league's latest ({T(latest.Value)})";
+            return null;
         }
 
         public bool Holds(PitchRule pitch, TeamSize size) => pitch.GamesAtOnce.GetValueOrDefault(size) > 0;

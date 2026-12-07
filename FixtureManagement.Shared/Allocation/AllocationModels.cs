@@ -113,6 +113,9 @@ public record ProposedAllocation(Guid FixtureId, Guid PitchId, string PitchName,
 
 public record UnallocatedFixture(Guid FixtureId, string Reason);
 
+/// <summary>Something wrong with an allocation already made (by hand or earlier): e.g. a clash or the wrong pitch.</summary>
+public record AllocationProblem(Guid FixtureId, string Problem);
+
 public record AllocationResult(
     IReadOnlyList<ProposedAllocation> Allocated,
     IReadOnlyList<UnallocatedFixture> NotAllocated,

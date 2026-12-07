@@ -9,6 +9,12 @@ public record WeekAllocationResult(
     IReadOnlyList<(FixtureDto Fixture, string Reason)> NotAllocated,
     IReadOnlyList<FixtureDto> Skipped);
 
+/// <summary>The week checked without changing or allocating anything: problems with allocations already made, and home
+/// fixtures without a pitch left to allocate by hand (auto-allocate off).</summary>
+public record WeekAllocationCheck(
+    IReadOnlyDictionary<Guid, IReadOnlyList<string>> Problems,
+    IReadOnlySet<Guid> ByHand);
+
 /// <summary>
 /// Gameweek's "Allocate this week" and "Clear allocations", over the service interfaces so the website and the app
 /// do the same. Always the whole week (not Gameweek's filters): allocating part of a day would leave odd gaps.
@@ -22,18 +28,9 @@ public sealed class WeekAllocation(IFixtureService fixtures, IBookingService boo
     /// </summary>
     public async Task<WeekAllocationResult> AllocateAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
     {
-        var week = await fixtures.GetFixturesAsync(new FixtureQuery { From = from, To = to }, cancellationToken);
-        var seasonStart = AllocationRotation.SeasonStart(from);
-        var history = from > seasonStart
-            ? await fixtures.GetFixturesAsync(new FixtureQuery { From = seasonStart, To = from.AddDays(-1) }, cancellationToken)
-            : [];
-        var result = PitchAllocator.Allocate(new AllocationInput
-        {
-            Fixtures = week,
-            Bookings = await bookings.GetBookingsAsync(cancellationToken),
-            History = history,
-            Settings = await settings.GetSettingsAsync(cancellationToken),
-        });
+        var input = await InputAsync(from, to, cancellationToken);
+        var week = input.Fixtures;
+        var result = PitchAllocator.Allocate(input);
 
         var byId = week.ToDictionary(f => f.Id);
         var allocated = new List<(FixtureDto, ProposedAllocation)>();
@@ -50,6 +47,36 @@ public sealed class WeekAllocation(IFixtureService fixtures, IBookingService boo
                 notAllocated.Add((byId[proposal.FixtureId], $"Couldn't save {proposal.PitchName} {proposal.Start:HH:mm}"));
         }
         return new WeekAllocationResult(allocated, notAllocated, [.. result.Skipped.Select(id => byId[id])]);
+    }
+
+    /// <summary>
+    /// Checks the allocations already made against the rules (<see cref="PitchAllocator.Check"/>) and lists the
+    /// fixtures to allocate by hand. Allocates nothing and saves nothing – cheap enough for every page load.
+    /// </summary>
+    public async Task<WeekAllocationCheck> CheckAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
+    {
+        // No season history: that's only for rotating the late kick-off when allocating.
+        var input = await InputAsync(from, to, cancellationToken, withHistory: false);
+        return new WeekAllocationCheck(
+            PitchAllocator.Check(input).GroupBy(p => p.FixtureId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(p => p.Problem)]),
+            PitchAllocator.ByHand(input).ToHashSet());
+    }
+
+    private async Task<AllocationInput> InputAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken, bool withHistory = true)
+    {
+        var week = await fixtures.GetFixturesAsync(new FixtureQuery { From = from, To = to }, cancellationToken);
+        var seasonStart = AllocationRotation.SeasonStart(from);
+        var history = withHistory && from > seasonStart
+            ? await fixtures.GetFixturesAsync(new FixtureQuery { From = seasonStart, To = from.AddDays(-1) }, cancellationToken)
+            : [];
+        return new AllocationInput
+        {
+            Fixtures = week,
+            Bookings = await bookings.GetBookingsAsync(cancellationToken),
+            History = history,
+            Settings = await settings.GetSettingsAsync(cancellationToken),
+        };
     }
 
     /// <summary>The week's unconfirmed allocations – what "Clear allocations" removes.</summary>

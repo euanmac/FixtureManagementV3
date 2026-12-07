@@ -266,11 +266,10 @@ public class PitchAllocatorTests
     }
 
     [Fact]
-    public void The_day_is_planned_to_finish_as_early_as_possible_even_if_a_younger_team_goes_later()
+    public void A_younger_team_never_plays_after_an_older_one_on_the_same_pitch()
     {
-        // The 3G holds four 5v5s. Youngest first would start three 60-minute U6 games and one 105-minute U8 at 09:30,
-        // leaving the other U8 until 10:30 – finishing at 12:15. Starting both U8s at 09:30 and one U6 at 10:30
-        // finishes at 11:30.
+        // The 3G holds four 5v5s. Starting both U8s first would finish at 11:30, but youngest first is the rule:
+        // three U6s and one U8 at 09:30, the other U8 when a U6 finishes (10:30) – finishing at 12:15.
         var g3 = Large3G with { GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._5v5] = 4 } };
         var settings = new AllocationSettings
         {
@@ -286,9 +285,34 @@ public class PitchAllocatorTests
 
         var result = Allocate([.. u6s, .. u8s], settings: settings);
 
-        Assert.Equal(5, result.Allocated.Count);
-        Assert.Equal(new TimeOnly(11, 30), result.Allocated.Max(a => a.Start.Add(a.Duration)));
-        Assert.All(u8s, f => Assert.Equal("Large 3G 09:30", Slot(result, f)));
+        Assert.All(u6s, f => Assert.Equal("Large 3G 09:30", Slot(result, f)));
+        Assert.Equal(["Large 3G 09:30", "Large 3G 10:30"], u8s.Select(f => Slot(result, f)).Order());
+    }
+
+    [Fact]
+    public void Two_9v9_games_from_different_age_groups_share_a_3G_that_holds_two()
+    {
+        // U12 and U13 both play 9v9; the 3G takes two at once, Pitch 3 one. Three games: the day finishes earliest
+        // with two side by side on the 3G and the third on Pitch 3, all at 09:30.
+        var g3 = Large3G with { GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._9v9] = 2, [TeamSize._11v11] = 1 } };
+        var p3 = Pitch2 with { Name = "Pitch 3", GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._9v9] = 1 } };
+        var settings = new AllocationSettings
+        {
+            Pitches = [g3, p3],
+            AgeGroups =
+            [
+                new() { AgeGroup = AgeGroup.U12, Pitches = [p3.PitchId, g3.PitchId] },
+                new() { AgeGroup = AgeGroup.U13, Pitches = [p3.PitchId, g3.PitchId], Format = new MatchFormat(TeamSize._9v9) },
+            ],
+        };
+        var u12 = Home(Team("U12", AgeGroup.U12));
+        var u13s = Enumerable.Range(1, 2).Select(i => Home(Team($"U13 {i}", AgeGroup.U13))).ToList();
+
+        var result = Allocate([u12, .. u13s], settings: settings);
+
+        Assert.Equal(3, result.Allocated.Count);
+        Assert.All(result.Allocated, a => Assert.Equal(new TimeOnly(9, 30), a.Start));
+        Assert.Equal(2, result.Allocated.Count(a => a.PitchName == "Large 3G"));
     }
 
     [Fact]
@@ -325,5 +349,36 @@ public class PitchAllocatorTests
         var second = Allocate(fixtures, settings: settings);
 
         Assert.Equal(first.Allocated, second.Allocated);
+    }
+
+    [Fact]
+    public void The_day_is_planned_for_the_earliest_kick_offs_not_the_earliest_finish()
+    {
+        // As on 17 Jan: Pitch 2 takes one 11v11; the 3G is booked until 12:30. U14 (90 min) and U15 (105 min) can use
+        // either; the O50 only Pitch 2. U15 then O50 on Pitch 2 and the U14 on the 3G at 12:30 finishes earliest
+        // (14:00), but U14 then O50 on Pitch 2 has the same last kick-off (12:30) with the O50 starting 15 minutes
+        // earlier – so that's the plan, even though the day ends at 14:15.
+        var p2 = Pitch2 with { GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._11v11] = 1 } };
+        var g3 = Large3G with { GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._11v11] = 1 } };
+        var settings = new AllocationSettings
+        {
+            Pitches = [g3, p2],
+            AgeGroups =
+            [
+                new() { AgeGroup = AgeGroup.U14, Pitches = [p2.PitchId, g3.PitchId], Duration = TimeSpan.FromMinutes(90) },
+                new() { AgeGroup = AgeGroup.U15, Pitches = [p2.PitchId, g3.PitchId], Duration = TimeSpan.FromMinutes(105) },
+                new() { AgeGroup = AgeGroup.O50, Pitches = [p2.PitchId], Duration = TimeSpan.FromMinutes(105) },
+            ],
+        };
+        var u14 = Home(Team("U14", AgeGroup.U14));
+        var u15 = Home(Team("U15", AgeGroup.U15));
+        var o50 = Home(Team("Over 50s", AgeGroup.O50));
+        var morning = Booking(g3, Sun.ToDateTime(new TimeOnly(9, 0)), Sun.ToDateTime(new TimeOnly(12, 30)), recurring: false);
+
+        var result = PitchAllocator.Allocate(new AllocationInput { Fixtures = [u14, u15, o50], Bookings = [morning], Settings = settings });
+
+        Assert.Equal("Pitch 2 09:30", Slot(result, u14));
+        Assert.Equal("Pitch 2 11:00", Slot(result, o50));
+        Assert.Equal("Large 3G 12:30", Slot(result, u15));
     }
 }
