@@ -96,6 +96,7 @@
                         </td>
                         <td class="text-center"><InputCheckbox name="@($"Form.Pitches[{index}].CanAllocate")" @bind-Value="Form.Pitches[index].CanAllocate" class="form-check-input" aria-label="Allocate automatically" /></td>
                         <td class="text-center"><InputCheckbox name="@($"Form.Pitches[{index}].Floodlit")" @bind-Value="Form.Pitches[index].Floodlit" class="form-check-input" aria-label="Floodlit" /></td>
+                        <td><InputNumber name="@($"Form.Pitches[{index}].Games3v3")" @bind-Value="Form.Pitches[index].Games3v3" class="form-control form-control-sm number" min="0" aria-label="3v3 games at once" /></td>
                         <td><InputNumber name="@($"Form.Pitches[{index}].Games5v5")" @bind-Value="Form.Pitches[index].Games5v5" class="form-control form-control-sm number" min="0" aria-label="5v5 games at once" /></td>
                         <td><InputNumber name="@($"Form.Pitches[{index}].Games7v7")" @bind-Value="Form.Pitches[index].Games7v7" class="form-control form-control-sm number" min="0" aria-label="7v7 games at once" /></td>
                         <td><InputNumber name="@($"Form.Pitches[{index}].Games9v9")" @bind-Value="Form.Pitches[index].Games9v9" class="form-control form-control-sm number" min="0" aria-label="9v9 games at once" /></td>
@@ -265,7 +266,7 @@
 </style>
 
 @code {
-    private static readonly TeamSize[] Sizes = Enum.GetValues<TeamSize>();
+    private static readonly IReadOnlyList<TeamSize> Sizes = TeamRules.TeamSizes;
     private static readonly (string Value, string Label)[] AutoAllocateChoices = [("yes", "Yes"), ("no", "No")];
 
     [SupplyParameterFromForm(FormName = "allocation")]

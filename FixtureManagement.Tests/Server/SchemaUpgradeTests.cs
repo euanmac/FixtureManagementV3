@@ -177,7 +177,7 @@ public sealed class SchemaUpgradeTests : IDisposable
     [Fact]
     public async Task Existing_pitches_and_teams_get_the_allocation_columns_with_pitches_allocatable_and_unlit()
     {
-        string[] pitchColumns = ["CanAllocate", "Floodlit", "Games5v5", "Games7v7", "Games9v9", "Games11v11"];
+        string[] pitchColumns = ["CanAllocate", "Floodlit", "Games3v3", "Games5v5", "Games7v7", "Games9v9", "Games11v11"];
         string[] teamColumns = ["AllocationPitchId", "AllocationKickOff", "AllocationFormatSize", "AllocationFormatGames", "AutoAllocate"];
         using var upgraded = OldStyleDb();
         foreach (var column in pitchColumns)

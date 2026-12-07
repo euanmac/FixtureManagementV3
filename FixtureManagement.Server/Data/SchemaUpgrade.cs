@@ -96,6 +96,7 @@ public static class SchemaUpgrade
         ("Team", "AllocationFormatSize", "INTEGER NULL"),
         ("Team", "AllocationFormatGames", "INTEGER NULL"),
         ("Team", "AutoAllocate", "INTEGER NULL"),
+        ("Pitch", "Games3v3", "INTEGER NULL"),
     ];
 
     /// <returns>True if the database had the app's tables (so the upgrade ran), false if it was left alone.</returns>

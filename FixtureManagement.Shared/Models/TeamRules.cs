@@ -43,9 +43,14 @@ public static class TeamRules
     public static string LeagueSite(string? jplCompetitionId, string? jplTeamId) =>
         IsOnJpl(jplCompetitionId, jplTeamId) ? "JPL" : "FullTime";
 
+    /// <summary>Every match size, smallest first (the enum's own order isn't: new sizes go at its end).</summary>
+    public static readonly IReadOnlyList<TeamSize> TeamSizes =
+        [Models.TeamSize._3v3, Models.TeamSize._5v5, Models.TeamSize._7v7, Models.TeamSize._9v9, Models.TeamSize._11v11];
+
     public static TeamSize TeamSize(AgeGroup ageGroup) => ageGroup switch
     {
-        AgeGroup.U6 or AgeGroup.U7 or AgeGroup.U8 => Models.TeamSize._5v5,
+        AgeGroup.U7 => Models.TeamSize._3v3,
+        AgeGroup.U6 or AgeGroup.U8 => Models.TeamSize._5v5,
         AgeGroup.U9 or AgeGroup.U10 => Models.TeamSize._7v7,
         AgeGroup.U11 or AgeGroup.U12 => Models.TeamSize._9v9,
         _ => Models.TeamSize._11v11

@@ -40,6 +40,8 @@ public enum League
     OxSenior
 }
 
+/// <summary>Match sizes. Stored as numbers (allocation settings), so only ever add new sizes at the end;
+/// <see cref="TeamRules.TeamSizes"/> lists them smallest first.</summary>
 public enum TeamSize
 {
     [Display(Name = "5 v 5")]
@@ -49,7 +51,9 @@ public enum TeamSize
     [Display(Name = "9 v 9")]
     _9v9,
     [Display(Name = "11 v 11")]
-    _11v11
+    _11v11,
+    [Display(Name = "3 v 3")]
+    _3v3,
 }
 
 public enum Gender

@@ -25,7 +25,7 @@ public class PitchAllocatorTests
         Pitches = [Large3G, Pitch2, Stadium],
         AgeGroups =
         [
-            new() { AgeGroup = AgeGroup.U7, Pitches = [Large3G.PitchId] },
+            new() { AgeGroup = AgeGroup.U6, Pitches = [Large3G.PitchId] },
             new() { AgeGroup = AgeGroup.U8, Pitches = [Large3G.PitchId], Format = new MatchFormat(TeamSize._5v5, 2) },
             new() { AgeGroup = AgeGroup.U9, Pitches = [Large3G.PitchId] },
             new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId, Large3G.PitchId] },
@@ -57,14 +57,14 @@ public class PitchAllocatorTests
     {
         var u11 = Home(Team("Owls", AgeGroup.U11));
         var u9 = Home(Team("Bats", AgeGroup.U9));
-        var u7 = Home(Team("Ants", AgeGroup.U7));
+        var u6 = Home(Team("Ants", AgeGroup.U6));
         var settings = Settings with { AgeGroups = [.. Settings.AgeGroups.Where(a => a.AgeGroup != AgeGroup.U11),
             new() { AgeGroup = AgeGroup.U11, Pitches = [Large3G.PitchId] }] };      // all three on the 3G
 
-        var result = Allocate([u11, u9, u7], settings: settings);
+        var result = Allocate([u11, u9, u6], settings: settings);
 
-        // The U7 5v5 and U9 7v7 share the 3G (¼ + ½); the U11 9v9 needs all of it, so it waits for them.
-        Assert.Equal("Large 3G 09:30", Slot(result, u7));
+        // The U6 5v5 and U9 7v7 share the 3G (¼ + ½); the U11 9v9 needs all of it, so it waits for them.
+        Assert.Equal("Large 3G 09:30", Slot(result, u6));
         Assert.Equal("Large 3G 09:30", Slot(result, u9));
         Assert.Equal("Large 3G 11:00", Slot(result, u11));
     }
@@ -72,13 +72,13 @@ public class PitchAllocatorTests
     [Fact]
     public void Four_5v5_games_share_the_3G_and_a_U8_double_takes_two_of_the_spaces()
     {
-        var u7s = Enumerable.Range(1, 3).Select(i => Home(Team($"U7 {i}", AgeGroup.U7))).ToList();
+        var u6s = Enumerable.Range(1, 3).Select(i => Home(Team($"U6 {i}", AgeGroup.U6))).ToList();
         var u8 = Home(Team("Doubles", AgeGroup.U8));                                   // 5v5 × 2
 
-        var result = Allocate([.. u7s, u8]);
+        var result = Allocate([.. u6s, u8]);
 
-        // 3 U7 games fill three quarters at 09:30; the U8 double needs two quarters, so it waits.
-        Assert.All(u7s, f => Assert.Equal("Large 3G 09:30", Slot(result, f)));
+        // 3 U6 games fill three quarters at 09:30; the U8 double needs two quarters, so it waits.
+        Assert.All(u6s, f => Assert.Equal("Large 3G 09:30", Slot(result, f)));
         Assert.Equal("Large 3G 11:00", Slot(result, u8));
     }
 
@@ -191,5 +191,34 @@ public class PitchAllocatorTests
         // Over 50s get 11:00 first; the others fill round it: 09:30, then 12:30 (11:00 is taken).
         Assert.Equal("Pitch 2 11:00", Slot(result, fixedTime));
         Assert.Equal(["Pitch 2 09:30", "Pitch 2 12:30"], others.Select(f => Slot(result, f)).Order());
+    }
+
+    [Fact]
+    public void U7s_play_3v3_by_default_and_share_a_pitch_set_up_for_it()
+    {
+        var g3 = Large3G with { GamesAtOnce = new Dictionary<TeamSize, int>(Large3G.GamesAtOnce) { [TeamSize._3v3] = 8 } };
+        var settings = Settings with
+        {
+            Pitches = [g3, Pitch2, Stadium],
+            AgeGroups = [new() { AgeGroup = AgeGroup.U7, Pitches = [g3.PitchId] }],
+        };
+        var u7s = Enumerable.Range(1, 9).Select(i => Home(Team($"U7 {i}", AgeGroup.U7))).ToList();
+
+        var result = Allocate(u7s, settings: settings);
+
+        // Eight 3v3 games fit on the 3G at once; the ninth waits.
+        Assert.Equal(8, result.Allocated.Count(a => a.Start == new TimeOnly(9, 30)));
+        Assert.Equal(1, result.Allocated.Count(a => a.Start == new TimeOnly(11, 0)));
+        Assert.Equal(TeamSize._3v3, TeamRules.TeamSize(AgeGroup.U7));
+    }
+
+    [Fact]
+    public void A_pitch_not_set_up_for_3v3_says_so()
+    {
+        var settings = Settings with { AgeGroups = [new() { AgeGroup = AgeGroup.U7, Pitches = [Pitch2.PitchId] }] };
+
+        var result = Allocate([Home(Team("Minis", AgeGroup.U7))], settings: settings);
+
+        Assert.Equal("Pitch 2 can't take 3v3 games", Assert.Single(result.NotAllocated).Reason);
     }
 }

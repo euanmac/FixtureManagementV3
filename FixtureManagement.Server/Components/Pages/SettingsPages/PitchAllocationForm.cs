@@ -28,6 +28,7 @@ public class PitchAllocationForm
         public Guid PitchId { get; set; }
         public bool CanAllocate { get; set; }
         public bool Floodlit { get; set; }
+        public int? Games3v3 { get; set; }
         public int? Games5v5 { get; set; }
         public int? Games7v7 { get; set; }
         public int? Games9v9 { get; set; }
@@ -102,7 +103,7 @@ public class PitchAllocationForm
             pitches.Add(new PitchRow
             {
                 PitchId = pitch.PitchId, CanAllocate = pitch.CanAllocate, Floodlit = pitch.Floodlit,
-                Games5v5 = Games(TeamSize._5v5), Games7v7 = Games(TeamSize._7v7), Games9v9 = Games(TeamSize._9v9), Games11v11 = Games(TeamSize._11v11),
+                Games3v3 = Games(TeamSize._3v3), Games5v5 = Games(TeamSize._5v5), Games7v7 = Games(TeamSize._7v7), Games9v9 = Games(TeamSize._9v9), Games11v11 = Games(TeamSize._11v11),
             });
         }
 
@@ -209,6 +210,7 @@ public class PitchAllocationForm
             {
                 if (n is not null && n.Value > 0) games[size] = n.Value;
             }
+            Add(TeamSize._3v3, row.Games3v3);
             Add(TeamSize._5v5, row.Games5v5);
             Add(TeamSize._7v7, row.Games7v7);
             Add(TeamSize._9v9, row.Games9v9);

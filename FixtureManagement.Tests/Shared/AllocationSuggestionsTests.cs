@@ -28,13 +28,13 @@ public class AllocationSuggestionsTests
             Allocated(AgeGroup.U9, G3, new(9, 30), 75, Sat.AddDays(7)),
             Allocated(AgeGroup.U9, P2, new(11, 0), 75, Sat.AddDays(14)),
             Allocated(AgeGroup.U9, P2, new(11, 0), 60, Sat.AddDays(21)),
-            Allocated(AgeGroup.U7, G3, new(10, 0)),
+            Allocated(AgeGroup.U6, G3, new(10, 0)),
             new FixtureDto { Team = new TeamSummaryDto { AgeGroup = AgeGroup.U12 } },   // not allocated: ignored
         };
 
         var rules = AllocationSuggestions.AgeGroups(fixtures, Pitches);
 
-        Assert.Equal([AgeGroup.U7, AgeGroup.U9], rules.Select(r => r.AgeGroup));
+        Assert.Equal([AgeGroup.U6, AgeGroup.U9], rules.Select(r => r.AgeGroup));
         Assert.Equal([P2.PitchId, G3.PitchId], rules[1].Pitches);
         Assert.Equal(TimeSpan.FromMinutes(75), rules[1].Duration);
         Assert.Equal(TimeSpan.FromMinutes(60), rules[0].Duration);
@@ -45,12 +45,12 @@ public class AllocationSuggestionsTests
     {
         var fixtures = new[]
         {
-            Allocated(AgeGroup.U7, G3, new(9, 30)),                     // 5v5
-            Allocated(AgeGroup.U7, G3, new(9, 30)),
-            Allocated(AgeGroup.U7, G3, new(10, 0)),                     // overlaps both: 3 at 10:00
-            Allocated(AgeGroup.U7, G3, new(10, 30)),                    // the 09:30s have finished: 2
+            Allocated(AgeGroup.U6, G3, new(9, 30)),                     // 5v5
+            Allocated(AgeGroup.U6, G3, new(9, 30)),
+            Allocated(AgeGroup.U6, G3, new(10, 0)),                     // overlaps both: 3 at 10:00
+            Allocated(AgeGroup.U6, G3, new(10, 30)),                    // the 09:30s have finished: 2
             Allocated(AgeGroup.U9, G3, new(12, 0)),                     // 7v7
-            Allocated(AgeGroup.U7, G3, new(9, 30), date: Sat.AddDays(7)),
+            Allocated(AgeGroup.U6, G3, new(9, 30), date: Sat.AddDays(7)),
         };
 
         var games = AllocationSuggestions.GamesAtOnce(fixtures, Pitches);

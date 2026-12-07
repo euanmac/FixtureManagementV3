@@ -17,7 +17,7 @@ public class AllocationSummaryTests
         PitchId = Guid.NewGuid(), Name = "Pitch 2", GamesAtOnce = new Dictionary<TeamSize, int> { [TeamSize._9v9] = 1 },
     };
 
-    private readonly TeamSummaryDto ants = Team("Ants", AgeGroup.U7);
+    private readonly TeamSummaryDto ants = Team("Ants", AgeGroup.U6);
     private readonly TeamSummaryDto bats = Team("Bats", AgeGroup.U9);
     private readonly TeamSummaryDto owls = Team("Owls", AgeGroup.U11);
     private readonly TeamSummaryDto men = Team("Men A", AgeGroup.Adult);
@@ -28,7 +28,7 @@ public class AllocationSummaryTests
         Pitches = [Large3G, Pitch2],
         AgeGroups =
         [
-            new() { AgeGroup = AgeGroup.U7, Pitches = [Large3G.PitchId] },
+            new() { AgeGroup = AgeGroup.U6, Pitches = [Large3G.PitchId] },
             new() { AgeGroup = AgeGroup.U9, Pitches = [Large3G.PitchId] },
             new() { AgeGroup = AgeGroup.U11, Pitches = [Pitch2.PitchId] },
         ],
@@ -71,7 +71,7 @@ public class AllocationSummaryTests
         Assert.Equal(Sun, day.Date);
         Assert.Equal(["Large 3G", "Pitch 2"], day.Pitches.Select(p => p.PitchName));         // settings order
         var threeG = day.Pitches[0].Entries;
-        // Same start: by title (Ants before Bats). The U7 5v5 shares the 3G with the U9 7v7.
+        // Same start: by title (Ants before Bats). The U6 5v5 shares the 3G with the U9 7v7.
         Assert.Equal(["09:30-11:00 Suggested", "09:30-11:00 Confirmed", "14:00-16:00 Booking"], threeG.Select(Describe));
         Assert.Equal(antsGame.Id, threeG[0].FixtureId);
         Assert.Contains("Bats Rivals", threeG[1].Title);

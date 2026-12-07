@@ -105,6 +105,7 @@ public class EfAllocationSettingsService(IDbContextFactory<AppDBContext> dbFacto
         {
             if (games is not null && games.Value > 0) gamesAtOnce[size] = games.Value;
         }
+        Add(TeamSize._3v3, pitch.Games3v3);
         Add(TeamSize._5v5, pitch.Games5v5);
         Add(TeamSize._7v7, pitch.Games7v7);
         Add(TeamSize._9v9, pitch.Games9v9);
@@ -117,6 +118,7 @@ public class EfAllocationSettingsService(IDbContextFactory<AppDBContext> dbFacto
         int? Games(TeamSize size) => rule.GamesAtOnce.TryGetValue(size, out var games) && games > 0 ? games : null;
         pitch.CanAllocate = rule.CanAllocate;
         pitch.Floodlit = rule.Floodlit;
+        pitch.Games3v3 = Games(TeamSize._3v3);
         pitch.Games5v5 = Games(TeamSize._5v5);
         pitch.Games7v7 = Games(TeamSize._7v7);
         pitch.Games9v9 = Games(TeamSize._9v9);

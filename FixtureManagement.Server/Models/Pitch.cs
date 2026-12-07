@@ -19,6 +19,7 @@ namespace FixtureManagement.Server.Models
         /// <summary>Without floodlights, games must finish by sunset.</summary>
         public bool Floodlit { get; set; }
         /// <summary>Games of each size the pitch holds at once; null = that size can't be played there.</summary>
+        public int? Games3v3 { get; set; }
         public int? Games5v5 { get; set; }
         public int? Games7v7 { get; set; }
         public int? Games9v9 { get; set; }
