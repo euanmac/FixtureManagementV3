@@ -256,6 +256,32 @@ details[open] > .section-summary::before {
     font-weight: 600;
 }
 
+/* Filters button: the filters show while it's ticked; its arrow points right when hidden, down when shown. */
+.gameweek:has(#gw-filters-toggle:not(:checked)) .filter-panel {
+    display: none;
+}
+
+/* Same colours as the counts on the filter buttons (text-bg-secondary off, text-bg-light on). */
+.filters-badge {
+    color: #fff;
+    background-color: var(--bs-secondary);
+}
+
+.btn-check:checked + .filters-toggle .filters-badge {
+    color: var(--bs-dark);
+    background-color: var(--bs-light);
+}
+
+/* A ▸ character (as on the section headers), so it's the size of the badges' numbers; turns to point down. */
+.filters-arrow {
+    display: inline-block;
+    transition: transform 0.15s;
+}
+
+.btn-check:checked + .filters-toggle .filters-arrow {
+    transform: rotate(90deg);
+}
+
 /* Row buttons: grey icon buttons, sized close to the icon (Bootstrap's small button padding is roomy for one icon). */
 .section-table .row-btn {
     padding: 0.1rem 0.25rem;

@@ -24,6 +24,8 @@
 @attribute [StreamRendering]
 <PageTitle>Gameweek</PageTitle>
 
+@* The wrapper lets the stylesheet hide the filters when the Filters button is off (see .razor.css). *@
+<div class="gameweek">
 <h1>Gameweek</h1>
 <hr>
 @if (week is not null)
@@ -86,6 +88,15 @@
                     <a class="btn @(grouped ? "btn-outline-secondary" : "btn-secondary")" href="@ViewUrl(grouped: false)" aria-current="@(grouped ? null : "true")"
                        title="One list of every team's fixtures, with all filters">List</a>
                 </div>
+                @* Shows / hides the filters below. A checkbox styled as a button, so it works without script on the
+                   website (the stylesheet hides the filters while it's unticked); not posted (no name). Starts on when
+                   a filter is in force, as each choice reloads the page. *@
+                <input type="checkbox" class="btn-check" id="gw-filters-toggle" autocomplete="off" checked="@IsFiltered" />
+                <label class="btn btn-sm btn-outline-secondary filters-toggle" for="gw-filters-toggle" title="Show or hide the filters">
+                    Filters
+                    @* The arrow in a badge like the buttons' counts: grey while hidden, light while shown. *@
+                    <span class="badge ms-1 filters-badge"><span class="filters-arrow">&#x25B8;</span></span>
+                </label>
                 <div class="vr mx-1"></div>
                 <button type="submit" class="btn btn-sm btn-primary" disabled="@(buttonsDisabled || (downloadCount == 0))" name="FormAction" value="@Action.Download" @onclick="() => clickedAction = Action.Download"
                         title="Add the FullTime / JPL fixtures that aren't in the app">Download <span class="badge ms-1 text-bg-light">@downloadCount</span></button>
@@ -142,7 +153,8 @@
     }
     @* Filters: toggle buttons that put the choice in the address, as on Review FullTime. The bulk buttons above act on
        the fixtures shown. *@
-    <div class="mb-2">
+    @* Hidden by the Filters button (signed in); always shown when signed out, as there's no button. *@
+    <div class="filter-panel mb-2">
         @if (!grouped)
         {
             <FilterRow Label="Venue" Options="VenueFilterOptions()" />
@@ -235,6 +247,7 @@
         }
     </details>
     }
+</div>
 
 
 @code {
@@ -531,6 +544,15 @@
             if (count > 0 || selected.Contains(value)) options.Add(new FilterOption(label, count, selected.Contains(value), Url(value)));
         }
         return options;
+    }
+
+    /// <summary>The filter choices in force, for the Filters header (e.g. "Sat", "Youth").</summary>
+    private IEnumerable<string> ActiveFilterLabels()
+    {
+        var rows = grouped
+            ? LeagueFilterOptions().Concat(DayFilterOptions())
+            : VenueFilterOptions().Concat(LeagueFilterOptions()).Concat(DayFilterOptions()).Concat(AllocationFilterOptions());
+        return rows.Where(o => o.Active).Select(o => o.Label);
     }
 
     private IReadOnlyList<FilterOption> VenueFilterOptions() =>
